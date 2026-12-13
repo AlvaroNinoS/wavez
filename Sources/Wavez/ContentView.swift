@@ -32,13 +32,24 @@ struct ContentView: View {
 
     var header: some View {
         HStack(spacing: 10) {
-            Image(systemName: "waveform").font(.system(size: 22, weight: .bold)).foregroundStyle(Theme.brand)
-            Text("Wavez").font(.system(size: 26, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+            WavezLogo().frame(width: 92, height: 49)
             Spacer()
             Button { NSWorkspace.shared.open(Recorder.folder) } label: {
                 Label("Abrir carpeta", systemImage: "folder").font(.system(size: 12, weight: .medium))
             }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.6))
         }.padding(.top, 14)
+    }
+}
+
+/// Logo Wavez (SVG negro) teñido con el degradado de la marca.
+struct WavezLogo: View {
+    private static let image: NSImage? = Bundle.main.url(forResource: "Wavez-logo", withExtension: "svg").flatMap { NSImage(contentsOf: $0) }
+    var body: some View {
+        if let img = Self.image {
+            Theme.brand.mask(Image(nsImage: img).resizable().scaledToFit())
+        } else {
+            Text("Wavez").font(.system(size: 26, weight: .heavy, design: .rounded)).foregroundStyle(Theme.brand)
+        }
     }
 }
 

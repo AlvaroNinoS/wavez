@@ -1,6 +1,7 @@
 import AppKit
-// Uso: swift make_icon.swift <salida.iconset>
-let out = CommandLine.arguments[1]
+// Uso: swift make_icon.swift <logo.svg> <salida.iconset>
+let logo = NSImage(contentsOfFile: CommandLine.arguments[1])!
+let out = CommandLine.arguments[2]
 try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
 func render(_ px: Int) -> Data {
     let s = CGFloat(px)
@@ -10,16 +11,19 @@ func render(_ px: Int) -> Data {
     let bg = NSBezierPath(roundedRect: rect, xRadius: s*0.2, yRadius: s*0.2)
     NSGradient(colors: [NSColor(red: 0.08, green: 0.07, blue: 0.13, alpha: 1), NSColor(red: 0.03, green: 0.03, blue: 0.05, alpha: 1)])!.draw(in: bg, angle: -90)
     let grad = NSGradient(colors: [NSColor(red: 0.55, green: 0.36, blue: 0.97, alpha: 1), NSColor(red: 1, green: 0.24, blue: 0.51, alpha: 1), NSColor(red: 1, green: 0.55, blue: 0.2, alpha: 1)])!
-    let heights: [CGFloat] = [0.18, 0.34, 0.54, 0.7, 0.46, 0.3, 0.16]
-    let bw = s*0.07, gap = s*0.035
-    let total = CGFloat(heights.count) * bw + CGFloat(heights.count - 1) * gap
-    var x = (s - total) / 2
-    for h in heights {
-        let bh = s * h * 0.8
-        let r = NSBezierPath(roundedRect: NSRect(x: x, y: (s - bh)/2, width: bw, height: bh), xRadius: bw/2, yRadius: bw/2)
-        grad.draw(in: r, angle: 0)
-        x += bw + gap
-    }
+    // Logo con degradado: se pinta el degradado y se recorta con el alfa del SVG.
+    let lw = s * 0.64, lh = lw * logo.size.height / logo.size.width
+    let lr = NSRect(x: (s - lw) / 2, y: (s - lh) / 2, width: lw, height: lh)
+    let pad = ceil(s * 0.02)
+    let big = NSRect(x: lr.minX - pad, y: lr.minY - pad, width: lr.width + 2*pad, height: lr.height + 2*pad)
+    let tinted = NSImage(size: big.size)
+    tinted.lockFocus()
+    logo.draw(in: NSRect(x: pad, y: pad, width: lr.width, height: lr.height))
+    NSGraphicsContext.current?.compositingOperation = .sourceIn
+    grad.draw(in: NSRect(origin: .zero, size: big.size), angle: 0)
+    NSGraphicsContext.current?.compositingOperation = .sourceOver
+    tinted.unlockFocus()
+    tinted.draw(in: big)
     img.unlockFocus()
     let rep = NSBitmapImageRep(data: img.tiffRepresentation!)!
     return rep.representation(using: .png, properties: [:])!
