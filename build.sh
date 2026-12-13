@@ -1,0 +1,15 @@
+#!/bin/bash
+# Compila Wavez y genera build/Wavez.app
+set -euo pipefail
+cd "$(dirname "$0")"
+swift build -c release
+APP=build/Wavez.app
+rm -rf "$APP" build/AppIcon.iconset
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp .build/release/Wavez "$APP/Contents/MacOS/Wavez"
+cp Resources/Info.plist "$APP/Contents/Info.plist"
+swift make_icon.swift build/AppIcon.iconset
+iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf build/AppIcon.iconset
+codesign --force --deep --sign - "$APP"
+echo "✔ $APP"
