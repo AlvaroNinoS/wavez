@@ -12,6 +12,13 @@ Dos pestañas: **Recorder** (grabar) y **Editor** (recortar y exportar).
 - **Formatos de exportación**: AAC (.m4a), Apple Lossless (.m4a), WAV, AIFF y FLAC. MP3 no está disponible porque macOS no incluye codificador MP3.
 - Puedes abrir cualquier archivo de audio con «Abrir…».
 
+## Capturas
+
+<p align="center">
+  <img src="docs/screenshots/recorder.png" alt="Pestaña Recorder de Wavez" width="48%">
+  <img src="docs/screenshots/editor.png" alt="Pestaña Editor de Wavez" width="48%">
+</p>
+
 ## Compilar
 
 Requiere macOS 13 (Ventura) o superior y las Command Line Tools / Xcode.

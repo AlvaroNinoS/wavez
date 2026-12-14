@@ -43,7 +43,7 @@ struct ContentView: View {
             Spacer()
             Button { NSWorkspace.shared.open(Recorder.folder) } label: {
                 Label("Abrir carpeta", systemImage: "folder").font(.system(size: 12, weight: .medium))
-            }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.6))
+            }.buttonStyle(.plain).focusable(false).foregroundStyle(.white.opacity(0.6))
             }
         }.padding(.top, 14)
     }
@@ -61,7 +61,7 @@ struct TabSwitcher: View {
                         .padding(.horizontal, 16).padding(.vertical, 8)
                         .foregroundStyle(on ? .white : .white.opacity(0.55))
                         .background(Capsule().fill(on ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Color.clear)))
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).focusable(false)
             }
         }
         .padding(4).background(Capsule().fill(Theme.card)).overlay(Capsule().strokeBorder(Color.white.opacity(0.08)))
