@@ -24,6 +24,13 @@ private final class Levels {
     func take() -> (Float, Float) { lock.lock(); defer { lock.unlock() }; let r = (s, m); s = 0; m = 0; return r }
 }
 
+enum AppTab: String, CaseIterable, Identifiable {
+    case recorder, editor
+    var id: String { rawValue }
+    var title: String { self == .recorder ? "Recorder" : "Editor" }
+    var icon: String { self == .recorder ? "record.circle" : "scissors" }
+}
+
 @MainActor
 final class Recorder: ObservableObject {
     enum Phase { case idle, recording, saving }
@@ -42,6 +49,8 @@ final class Recorder: ObservableObject {
     @Published var micHistory: [Float] = Array(repeating: 0, count: 90)
     @Published var error: WavezError?
     @Published var recordings: [Recording] = []
+    @Published var tab: AppTab = .recorder
+    @Published var editing: Recording?
 
     private let system = SystemCapture()
     private let mic = MicCapture()
@@ -183,12 +192,19 @@ final class Recorder: ObservableObject {
         let mix = AVMutableAudioMix(); mix.inputParameters = params
         guard let export = AVAssetExportSession(asset: comp, presetName: AVAssetExportPresetAppleM4A) else { throw WavezError.exportFailed }
         export.audioMix = mix
-        try await export.export(to: dest, as: .m4a)
+        if #available(macOS 15, *) {
+            try await export.export(to: dest, as: .m4a)
+        } else {
+            export.outputURL = dest
+            export.outputFileType = .m4a
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in export.exportAsynchronously { c.resume() } }
+            guard export.status == .completed else { throw WavezError.exportFailed }
+        }
     }
 
     func loadRecordings() async {
         let urls = (try? FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: [.creationDateKey]))?
-            .filter { $0.pathExtension == "m4a" } ?? []
+            .filter { ["m4a", "wav", "aiff", "flac"].contains($0.pathExtension.lowercased()) } ?? []
         var list: [Recording] = []
         for u in urls {
             let d = (try? await AVURLAsset(url: u).load(.duration).seconds) ?? 0
@@ -198,7 +214,21 @@ final class Recorder: ObservableObject {
         recordings = list.sorted { $0.date > $1.date }
     }
 
+    func edit(_ r: Recording) { editing = r; tab = .editor }
+
+    func openFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let u = panel.url else { return }
+        Task {
+            let d = (try? await AVURLAsset(url: u).load(.duration).seconds) ?? 0
+            editing = Recording(url: u, date: Date(), duration: d)
+        }
+    }
+
     func trash(_ r: Recording) {
+        if editing?.url == r.url { editing = nil }
         try? FileManager.default.trashItem(at: r.url, resultingItemURL: nil)
         recordings.removeAll { $0 == r }
     }

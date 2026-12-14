@@ -6,9 +6,15 @@ Grabadora de audio para macOS con interfaz oscura y colores vivos. Elige qué gr
 - **Audio externo**: cualquier micrófono o entrada conectada.
 - Ambos a la vez se mezclan en un único `.m4a` en `~/Music/Wavez`.
 
+Dos pestañas: **Recorder** (grabar) y **Editor** (recortar y exportar).
+
+- **Recorte**: arrastra los tiradores sobre la onda y escucha la selección antes de exportar.
+- **Formatos de exportación**: AAC (.m4a), Apple Lossless (.m4a), WAV, AIFF y FLAC. MP3 no está disponible porque macOS no incluye codificador MP3.
+- Puedes abrir cualquier archivo de audio con «Abrir…».
+
 ## Compilar
 
-Requiere macOS 14+ y las Command Line Tools / Xcode.
+Requiere macOS 13 (Ventura) o superior y las Command Line Tools / Xcode.
 
 ```bash
 ./build.sh

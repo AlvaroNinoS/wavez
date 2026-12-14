@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum Theme {
     static let bg = Color(red: 0.04, green: 0.04, blue: 0.06)
@@ -21,23 +22,50 @@ struct ContentView: View {
             Circle().fill(Theme.pink.opacity(0.18)).blur(radius: 140).frame(width: 380).offset(x: 320, y: 260)
             VStack(spacing: 22) {
                 header
-                HStack(spacing: 16) { SystemCard(); MicCard() }
-                Stage()
-                if let e = rec.error { ErrorBanner(error: e) }
-                RecordingsList()
+                if rec.tab == .recorder {
+                    HStack(spacing: 16) { SystemCard(); MicCard() }
+                    Stage()
+                    if let e = rec.error { ErrorBanner(error: e) }
+                    RecordingsList()
+                } else {
+                    EditorTab()
+                }
             }
             .padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 24)
         }
     }
 
     var header: some View {
-        HStack(spacing: 10) {
+        ZStack {
+            TabSwitcher()
+            HStack(spacing: 10) {
             WavezLogo().frame(width: 92, height: 49)
             Spacer()
             Button { NSWorkspace.shared.open(Recorder.folder) } label: {
                 Label("Abrir carpeta", systemImage: "folder").font(.system(size: 12, weight: .medium))
             }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.6))
+            }
         }.padding(.top, 14)
+    }
+}
+
+struct TabSwitcher: View {
+    @EnvironmentObject var rec: Recorder
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(AppTab.allCases) { tab in
+                let on = rec.tab == tab
+                Button { rec.tab = tab } label: {
+                    Label(tab.title, systemImage: tab.icon)
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .foregroundStyle(on ? .white : .white.opacity(0.55))
+                        .background(Capsule().fill(on ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Color.clear)))
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(4).background(Capsule().fill(Theme.card)).overlay(Capsule().strokeBorder(Color.white.opacity(0.08)))
+        .animation(.easeOut(duration: 0.15), value: rec.tab)
     }
 }
 
@@ -189,8 +217,8 @@ struct RecordButton: View {
         .disabled(!rec.canRecord && rec.phase != .recording)
         .opacity(rec.canRecord || rec.phase != .idle ? 1 : 0.35)
         .keyboardShortcut(.space, modifiers: [])
-        .animation(.spring(duration: 0.25), value: recording)
-        .onChange(of: recording) { _, on in
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: recording)
+        .onChange(of: recording) { on in
             pulse = false
             if on { withAnimation(.easeOut(duration: 1.1).repeatForever(autoreverses: false)) { pulse = true } }
         }
@@ -281,6 +309,7 @@ struct RecordingRow: View {
             }
             Spacer()
             HStack(spacing: 14) {
+                Button { player.stop(); rec.edit(r) } label: { Image(systemName: "scissors") }.help("Editar")
                 Button { NSWorkspace.shared.activateFileViewerSelecting([r.url]) } label: { Image(systemName: "magnifyingglass") }
                     .help("Mostrar en Finder")
                 ShareLink(item: r.url) { Image(systemName: "square.and.arrow.up") }.help("Compartir")

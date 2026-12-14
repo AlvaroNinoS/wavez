@@ -74,7 +74,9 @@ final class MicCapture: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     }
 
     static func devices() -> [AVCaptureDevice] {
-        AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+        let types: [AVCaptureDevice.DeviceType]
+        if #available(macOS 14, *) { types = [.microphone, .external] } else { types = [.builtInMicrophone, .externalUnknown] }
+        return AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .audio, position: .unspecified).devices
     }
 }
 
