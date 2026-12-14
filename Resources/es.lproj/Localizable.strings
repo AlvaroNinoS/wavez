@@ -1,0 +1,55 @@
+/* Spanish translation. Keys are the English texts. */
+
+/* Header & tabs */
+"Open folder" = "Abrir carpeta";
+"Recorder" = "Grabadora";
+"Editor" = "Editor";
+
+/* Sources */
+"Internal audio" = "Audio interno";
+"What plays on your Mac" = "Lo que suena en tu Mac";
+"Entire system" = "Todo el sistema";
+"External audio" = "Audio externo";
+"Microphone or input" = "Micrófono o entrada";
+"No devices" = "Sin dispositivos";
+
+/* Recording */
+"Ready to record" = "Listo para grabar";
+"Turn on a source" = "Activa una fuente";
+"Recording…" = "Grabando…";
+"Saving…" = "Guardando…";
+"Open Settings" = "Abrir Ajustes";
+"RECORDINGS" = "GRABACIONES";
+"No recordings yet" = "Aún no hay grabaciones";
+"Edit" = "Editar";
+"Show in Finder" = "Mostrar en Finder";
+"Share" = "Compartir";
+"Move to Trash" = "Mover a la papelera";
+
+/* Editor */
+"Choose a recording to edit" = "Elige una grabación para editarla";
+"FILES" = "ARCHIVOS";
+"Open…" = "Abrir…";
+"START" = "INICIO";
+"END" = "FIN";
+"DURATION" = "DURACIÓN";
+"Reset" = "Restablecer";
+"FORMAT" = "FORMATO";
+"Export" = "Exportar";
+"Export crop" = "Exportar recorte";
+"Saved · Show" = "Guardado · Mostrar";
+"Export failed" = "No se pudo exportar";
+"(crop)" = "(recorte)";
+"Lightweight, great for sharing" = "Ligero, ideal para compartir";
+"Lossless, smaller than WAV" = "Sin pérdida, archivo más pequeño que WAV";
+"Uncompressed, maximum compatibility" = "Sin comprimir, máxima compatibilidad";
+"Uncompressed, Apple standard" = "Sin comprimir, estándar de Apple";
+"Lossless, open format" = "Sin pérdida, formato abierto";
+
+/* Errors */
+"No display found to capture system audio." = "No se encontró ninguna pantalla para capturar el audio del sistema.";
+"Could not open the selected input device." = "No se pudo abrir el dispositivo de entrada seleccionado.";
+"Wavez needs “Screen & System Audio Recording” permission to capture internal audio." = "Wavez necesita permiso de «Grabación de pantalla y audio del sistema» para capturar el audio interno.";
+"Wavez needs microphone permission to record external audio." = "Wavez necesita permiso de micrófono para grabar audio externo.";
+"No audio was received. Make sure something is playing and try again." = "No se recibió audio. Comprueba que algo esté sonando y vuelve a intentarlo.";
+"The recording could not be saved." = "No se pudo guardar la grabación.";

@@ -42,7 +42,7 @@ struct ContentView: View {
             WavezLogo().frame(width: 92, height: 49)
             Spacer()
             Button { NSWorkspace.shared.open(Recorder.folder) } label: {
-                Label("Abrir carpeta", systemImage: "folder").font(.system(size: 12, weight: .medium))
+                Label("Open folder", systemImage: "folder").font(.system(size: 12, weight: .medium))
             }.buttonStyle(.plain).focusable(false).foregroundStyle(.white.opacity(0.6))
             }
         }.padding(.top, 14)
@@ -84,7 +84,7 @@ struct WavezLogo: View {
 // MARK: - Source cards
 
 struct SourceCard<Content: View>: View {
-    let title: String, subtitle: String, icon: String, color: Color
+    let title: LocalizedStringKey, subtitle: LocalizedStringKey, icon: String, color: Color
     @Binding var enabled: Bool
     let level: Float
     let locked: Bool
@@ -131,10 +131,10 @@ struct LevelBar: View {
 struct SystemCard: View {
     @EnvironmentObject var rec: Recorder
     var body: some View {
-        SourceCard(title: "Audio interno", subtitle: "Lo que suena en tu Mac", icon: "speaker.wave.3.fill", color: Theme.cyan,
+        SourceCard(title: "Internal audio", subtitle: "What plays on your Mac", icon: "speaker.wave.3.fill", color: Theme.cyan,
                    enabled: $rec.systemEnabled, level: rec.systemLevel, locked: rec.phase != .idle) {
             Picker("", selection: $rec.selectedApp) {
-                Text("Todo el sistema").tag(String?.none)
+                Text("Entire system").tag(String?.none)
                 Divider()
                 ForEach(rec.apps) { Text($0.name).tag(String?.some($0.id)) }
             }.labelsHidden().pickerStyle(.menu)
@@ -145,10 +145,10 @@ struct SystemCard: View {
 struct MicCard: View {
     @EnvironmentObject var rec: Recorder
     var body: some View {
-        SourceCard(title: "Audio externo", subtitle: "Micrófono o entrada", icon: "mic.fill", color: Theme.pink,
+        SourceCard(title: "External audio", subtitle: "Microphone or input", icon: "mic.fill", color: Theme.pink,
                    enabled: $rec.micEnabled, level: rec.micLevel, locked: rec.phase != .idle) {
             Picker("", selection: $rec.micID) {
-                if rec.mics.isEmpty { Text("Sin dispositivos").tag("") }
+                if rec.mics.isEmpty { Text("No devices").tag("") }
                 ForEach(rec.mics, id: \.uniqueID) { Text($0.localizedName).tag($0.uniqueID) }
             }.labelsHidden().pickerStyle(.menu)
         }
@@ -180,11 +180,11 @@ struct Stage: View {
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color.white.opacity(0.08)))
     }
 
-    var status: String {
+    var status: LocalizedStringKey {
         switch rec.phase {
-        case .idle: rec.canRecord ? "Listo para grabar" : "Activa una fuente"
-        case .recording: "Grabando…"
-        case .saving: "Guardando…"
+        case .idle: rec.canRecord ? "Ready to record" : "Turn on a source"
+        case .recording: "Recording…"
+        case .saving: "Saving…"
         }
     }
 }
@@ -254,7 +254,7 @@ struct ErrorBanner: View {
             Text(error.localizedDescription).font(.system(size: 12)).foregroundStyle(.white.opacity(0.85))
             Spacer()
             if error == .screenPermission || error == .micPermission {
-                Button("Abrir Ajustes") {
+                Button("Open Settings") {
                     let pane = error == .micPermission ? "Privacy_Microphone" : "Privacy_ScreenCapture"
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
                 }.buttonStyle(.borderedProminent).tint(Theme.orange).controlSize(.small)
@@ -272,11 +272,11 @@ struct RecordingsList: View {
     @EnvironmentObject var rec: Recorder
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("GRABACIONES").font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(.white.opacity(0.4))
+            Text("RECORDINGS").font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(.white.opacity(0.4))
             if rec.recordings.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "waveform.badge.mic").font(.system(size: 28)).foregroundStyle(.white.opacity(0.25))
-                    Text("Aún no hay grabaciones").font(.system(size: 13)).foregroundStyle(.white.opacity(0.4))
+                    Text("No recordings yet").font(.system(size: 13)).foregroundStyle(.white.opacity(0.4))
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
@@ -309,11 +309,11 @@ struct RecordingRow: View {
             }
             Spacer()
             HStack(spacing: 14) {
-                Button { player.stop(); rec.edit(r) } label: { Image(systemName: "scissors") }.help("Editar")
+                Button { player.stop(); rec.edit(r) } label: { Image(systemName: "scissors") }.help("Edit")
                 Button { NSWorkspace.shared.activateFileViewerSelecting([r.url]) } label: { Image(systemName: "magnifyingglass") }
-                    .help("Mostrar en Finder")
-                ShareLink(item: r.url) { Image(systemName: "square.and.arrow.up") }.help("Compartir")
-                Button { if playing { player.stop() }; rec.trash(r) } label: { Image(systemName: "trash") }.help("Mover a la papelera")
+                    .help("Show in Finder")
+                ShareLink(item: r.url) { Image(systemName: "square.and.arrow.up") }.help("Share")
+                Button { if playing { player.stop() }; rec.trash(r) } label: { Image(systemName: "trash") }.help("Move to Trash")
             }
             .buttonStyle(.plain).foregroundStyle(.white.opacity(0.55)).opacity(hover || playing ? 1 : 0)
         }

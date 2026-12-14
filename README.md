@@ -1,41 +1,45 @@
 # Wavez
 
-Grabadora de audio para macOS con interfaz oscura y colores vivos. Elige qué grabar:
+**English** · [Español](README.es.md)
 
-- **Audio interno**: todo el sistema o solo una app concreta (ScreenCaptureKit).
-- **Audio externo**: cualquier micrófono o entrada conectada.
-- Ambos a la vez se mezclan en un único `.m4a` en `~/Music/Wavez`.
-
-Dos pestañas: **Recorder** (grabar) y **Editor** (recortar y exportar).
-
-- **Recorte**: arrastra los tiradores sobre la onda y escucha la selección antes de exportar.
-- **Formatos de exportación**: AAC (.m4a), Apple Lossless (.m4a), WAV, AIFF y FLAC. MP3 no está disponible porque macOS no incluye codificador MP3.
-- Puedes abrir cualquier archivo de audio con «Abrir…».
-
-## Capturas
+Audio recorder and editor for macOS with a dark interface and vivid colors. You choose what to record.
 
 <p align="center">
-  <img src="docs/screenshots/recorder.png" alt="Pestaña Recorder de Wavez" width="48%">
-  <img src="docs/screenshots/editor.png" alt="Pestaña Editor de Wavez" width="48%">
+  <img src="docs/screenshots/recorder.png" alt="Wavez Recorder tab" width="48%">
+  <img src="docs/screenshots/editor.png" alt="Wavez Editor tab" width="48%">
 </p>
 
-## Compilar
+## Features
 
-Requiere macOS 13 (Ventura) o superior y las Command Line Tools / Xcode.
+**Recorder**
+- **Internal audio**: the whole system or just one app (ScreenCaptureKit).
+- **External audio**: any microphone or input device.
+- Both at once are mixed into a single `.m4a` in `~/Music/Wavez`.
+
+**Editor**
+- Crop by dragging the handles over the waveform, and preview the selection before exporting.
+- Export formats: AAC (.m4a), Apple Lossless (.m4a), WAV, AIFF and FLAC. MP3 is not available because macOS ships no MP3 encoder.
+- Open any audio file with "Open…".
+
+**Languages**: English and Spanish. Wavez follows your macOS language.
+
+## Build
+
+Requires macOS 13 (Ventura) or later and the Command Line Tools / Xcode.
 
 ```bash
 ./build.sh
 open build/Wavez.app
 ```
 
-## Permisos
+## Permissions
 
-- **Grabación de pantalla y audio del sistema**: necesaria para el audio interno.
-- **Micrófono**: necesaria para el audio externo.
+- **Screen & System Audio Recording**: needed for internal audio.
+- **Microphone**: needed for external audio.
 
-La app se firma ad hoc, así que macOS puede volver a pedir el permiso tras recompilar.
+The app is ad-hoc signed, so macOS may ask for the permission again after you rebuild.
 
-## Licencia
+## License
 
-El código se distribuye bajo licencia [MIT](LICENSE). El nombre «Wavez» y los archivos de logo
-(`Resources/Wavez-logo.svg`, `Resources/icono-wavez.svg`) no están cubiertos por la licencia MIT.
+The code is released under the [MIT license](LICENSE). The "Wavez" name and the logo files
+(`Resources/Wavez-logo.svg`, `Resources/icono-wavez.svg`) are not covered by the MIT license.

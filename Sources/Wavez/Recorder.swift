@@ -27,7 +27,7 @@ private final class Levels {
 enum AppTab: String, CaseIterable, Identifiable {
     case recorder, editor
     var id: String { rawValue }
-    var title: String { self == .recorder ? "Recorder" : "Editor" }
+    var title: LocalizedStringKey { self == .recorder ? "Recorder" : "Editor" }
     var icon: String { self == .recorder ? "record.circle" : "scissors" }
 }
 

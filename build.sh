@@ -9,6 +9,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Wavez "$APP/Contents/MacOS/Wavez"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/Wavez-logo.svg "$APP/Contents/Resources/"
+cp -R Resources/en.lproj Resources/es.lproj "$APP/Contents/Resources/"
 swift make_icon.swift Resources/icono-wavez.svg build/AppIcon.iconset
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf build/AppIcon.iconset

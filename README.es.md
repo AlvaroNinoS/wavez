@@ -1,0 +1,45 @@
+# Wavez
+
+[English](README.md) · **Español**
+
+Grabadora y editor de audio para macOS con interfaz oscura y colores vivos. Tú eliges qué grabar.
+
+<p align="center">
+  <img src="docs/screenshots/recorder.es.png" alt="Pestaña Grabadora de Wavez" width="48%">
+  <img src="docs/screenshots/editor.es.png" alt="Pestaña Editor de Wavez" width="48%">
+</p>
+
+## Funciones
+
+**Grabadora**
+- **Audio interno**: todo el sistema o solo una app (ScreenCaptureKit).
+- **Audio externo**: cualquier micrófono o dispositivo de entrada.
+- Si grabas ambos a la vez, se mezclan en un único `.m4a` en `~/Music/Wavez`.
+
+**Editor**
+- Recorta arrastrando los tiradores sobre la onda y escucha la selección antes de exportar.
+- Formatos de exportación: AAC (.m4a), Apple Lossless (.m4a), WAV, AIFF y FLAC. MP3 no está disponible porque macOS no incluye codificador MP3.
+- Abre cualquier archivo de audio con «Abrir…».
+
+**Idiomas**: inglés y español. Wavez sigue el idioma de tu macOS.
+
+## Compilar
+
+Requiere macOS 13 (Ventura) o superior y las Command Line Tools / Xcode.
+
+```bash
+./build.sh
+open build/Wavez.app
+```
+
+## Permisos
+
+- **Grabación de pantalla y audio del sistema**: necesaria para el audio interno.
+- **Micrófono**: necesaria para el audio externo.
+
+La app se firma ad hoc, así que macOS puede volver a pedir el permiso tras recompilar.
+
+## Licencia
+
+El código se distribuye bajo licencia [MIT](LICENSE). El nombre «Wavez» y los archivos de logo
+(`Resources/Wavez-logo.svg`, `Resources/icono-wavez.svg`) no están cubiertos por la licencia MIT.

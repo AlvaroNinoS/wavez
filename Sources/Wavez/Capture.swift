@@ -84,12 +84,12 @@ enum WavezError: LocalizedError {
     case noDisplay, noMic, screenPermission, micPermission, nothingRecorded, exportFailed
     var errorDescription: String? {
         switch self {
-        case .noDisplay: "No se encontró ninguna pantalla para capturar el audio del sistema."
-        case .noMic: "No se pudo abrir el dispositivo de entrada seleccionado."
-        case .screenPermission: "Wavez necesita permiso de «Grabación de pantalla y audio del sistema» para capturar el audio interno."
-        case .micPermission: "Wavez necesita permiso de micrófono para grabar audio externo."
-        case .nothingRecorded: "No se recibió audio. Comprueba que algo esté sonando y vuelve a intentarlo."
-        case .exportFailed: "No se pudo guardar la grabación."
+        case .noDisplay: String(localized: "No display found to capture system audio.")
+        case .noMic: String(localized: "Could not open the selected input device.")
+        case .screenPermission: String(localized: "Wavez needs “Screen & System Audio Recording” permission to capture internal audio.")
+        case .micPermission: String(localized: "Wavez needs microphone permission to record external audio.")
+        case .nothingRecorded: String(localized: "No audio was received. Make sure something is playing and try again.")
+        case .exportFailed: String(localized: "The recording could not be saved.")
         }
     }
 }

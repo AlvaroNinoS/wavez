@@ -18,11 +18,11 @@ enum ExportFormat: String, CaseIterable, Identifiable {
     }
     var hint: String {
         switch self {
-        case .m4a: "Ligero, ideal para compartir"
-        case .alac: "Sin pérdida, archivo más pequeño que WAV"
-        case .wav: "Sin comprimir, máxima compatibilidad"
-        case .aiff: "Sin comprimir, estándar de Apple"
-        case .flac: "Sin pérdida, formato abierto"
+        case .m4a: String(localized: "Lightweight, great for sharing")
+        case .alac: String(localized: "Lossless, smaller than WAV")
+        case .wav: String(localized: "Uncompressed, maximum compatibility")
+        case .aiff: String(localized: "Uncompressed, Apple standard")
+        case .flac: String(localized: "Lossless, open format")
         }
     }
 

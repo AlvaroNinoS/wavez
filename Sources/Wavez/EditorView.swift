@@ -55,7 +55,7 @@ final class EditorModel: ObservableObject {
     func export(into folder: URL) async -> URL? {
         stopPlayback()
         status = .working
-        let base = url.deletingPathExtension().lastPathComponent + (isCropped ? " (recorte)" : "")
+        let base = url.deletingPathExtension().lastPathComponent + (isCropped ? " " + String(localized: "(crop)") : "")
         let dest = AudioExporter.uniqueURL(in: folder, base: base, ext: format.ext)
         let (src, s, e, f) = (url, start, end, format)
         let ok = await Task.detached { (try? AudioExporter.export(source: src, start: s, end: e, format: f, to: dest)) != nil }.value
@@ -78,7 +78,7 @@ struct EditorTab: View {
                 else {
                     VStack(spacing: 8) {
                         Image(systemName: "scissors").font(.system(size: 32)).foregroundStyle(.white.opacity(0.25))
-                        Text("Elige una grabación para editarla").font(.system(size: 13)).foregroundStyle(.white.opacity(0.45))
+                        Text("Choose a recording to edit").font(.system(size: 13)).foregroundStyle(.white.opacity(0.45))
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -90,9 +90,9 @@ struct EditorTab: View {
     var fileList: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("ARCHIVOS").font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(.white.opacity(0.4))
+                Text("FILES").font(.system(size: 11, weight: .bold)).tracking(1.5).foregroundStyle(.white.opacity(0.4))
                 Spacer()
-                Button { rec.openFile() } label: { Label("Abrir…", systemImage: "plus") }
+                Button { rec.openFile() } label: { Label("Open…", systemImage: "plus") }
                     .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.cyan)
             }
             ScrollView {
@@ -135,15 +135,15 @@ struct EditorPane: View {
                     Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 16, weight: .bold))
                         .frame(width: 44, height: 44).background(Circle().fill(Theme.brand)).foregroundStyle(.white)
                 }.buttonStyle(.plain).keyboardShortcut(.space, modifiers: [])
-                stat("INICIO", m.start); stat("FIN", m.end); stat("DURACIÓN", m.end - m.start)
+                stat("START", m.start); stat("END", m.end); stat("DURATION", m.end - m.start)
                 Spacer()
-                Button("Restablecer") { m.reset() }.buttonStyle(.plain).font(.system(size: 12, weight: .medium))
+                Button("Reset") { m.reset() }.buttonStyle(.plain).font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(m.isCropped ? 0.7 : 0.25)).disabled(!m.isCropped)
             }
             Divider().overlay(Color.white.opacity(0.08))
             HStack(alignment: .bottom, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("FORMATO").font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(.white.opacity(0.4))
+                    Text("FORMAT").font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(.white.opacity(0.4))
                     Picker("", selection: $m.format) { ForEach(ExportFormat.allCases) { Text($0.label).tag($0) } }
                         .labelsHidden().pickerStyle(.menu).frame(width: 210)
                     Text(m.format.hint).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
@@ -151,7 +151,7 @@ struct EditorPane: View {
                 Spacer()
                 statusView
                 Button { Task { if await m.export(into: Recorder.folder) != nil { await rec.loadRecordings() } } } label: {
-                    Label(m.isCropped ? "Exportar recorte" : "Exportar", systemImage: "square.and.arrow.down")
+                    Label(m.isCropped ? LocalizedStringKey("Export crop") : LocalizedStringKey("Export"), systemImage: "square.and.arrow.down")
                         .font(.system(size: 13, weight: .semibold)).padding(.horizontal, 18).padding(.vertical, 11)
                         .background(Capsule().fill(Theme.brand)).foregroundStyle(.white)
                 }.buttonStyle(.plain).disabled(m.status == .working || m.duration == 0)
@@ -167,14 +167,14 @@ struct EditorPane: View {
         switch m.status {
         case .working: ProgressView().controlSize(.small)
         case .done(let u):
-            Button { NSWorkspace.shared.activateFileViewerSelecting([u]) } label: { Label("Guardado · Mostrar", systemImage: "checkmark.circle.fill") }
+            Button { NSWorkspace.shared.activateFileViewerSelecting([u]) } label: { Label("Saved · Show", systemImage: "checkmark.circle.fill") }
                 .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.green)
-        case .failed: Label("No se pudo exportar", systemImage: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(Theme.orange)
+        case .failed: Label("Export failed", systemImage: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(Theme.orange)
         case .idle: EmptyView()
         }
     }
 
-    func stat(_ title: String, _ t: Double) -> some View {
+    func stat(_ title: LocalizedStringKey, _ t: Double) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(.white.opacity(0.4))
             Text(preciseTime(t)).font(.system(size: 15, weight: .medium, design: .monospaced)).foregroundStyle(.white)
