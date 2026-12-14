@@ -27,3 +27,8 @@ open build/Wavez.app
 - **Micrófono**: necesaria para el audio externo.
 
 La app se firma ad hoc, así que macOS puede volver a pedir el permiso tras recompilar.
+
+## Licencia
+
+El código se distribuye bajo licencia [MIT](LICENSE). El nombre «Wavez» y los archivos de logo
+(`Resources/Wavez-logo.svg`, `Resources/icono-wavez.svg`) no están cubiertos por la licencia MIT.
