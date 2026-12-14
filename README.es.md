@@ -4,6 +4,8 @@
 
 Grabadora y editor de audio para macOS con interfaz oscura y colores vivos. Tú eliges qué grabar.
 
+**[⬇ Descargar Wavez para macOS](https://github.com/AlvaroNinoS/wavez/releases/latest)** · macOS 13+ · Apple Silicon e Intel
+
 <p align="center">
   <img src="docs/screenshots/recorder.es.png" alt="Pestaña Grabadora de Wavez" width="48%">
   <img src="docs/screenshots/editor.es.png" alt="Pestaña Editor de Wavez" width="48%">
@@ -24,6 +26,8 @@ Grabadora y editor de audio para macOS con interfaz oscura y colores vivos. Tú 
 **Idiomas**: inglés y español. Wavez sigue el idioma de tu macOS.
 
 ## Compilar
+
+O descarga la app ya compilada desde la [última release](https://github.com/AlvaroNinoS/wavez/releases/latest). No está notarizada: la primera vez, clic derecho → Abrir.
 
 Requiere macOS 13 (Ventura) o superior y las Command Line Tools / Xcode.
 

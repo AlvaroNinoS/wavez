@@ -4,6 +4,8 @@
 
 Audio recorder and editor for macOS with a dark interface and vivid colors. You choose what to record.
 
+**[⬇ Download Wavez for macOS](https://github.com/AlvaroNinoS/wavez/releases/latest)** · macOS 13+ · Apple Silicon & Intel
+
 <p align="center">
   <img src="docs/screenshots/recorder.png" alt="Wavez Recorder tab" width="48%">
   <img src="docs/screenshots/editor.png" alt="Wavez Editor tab" width="48%">
@@ -24,6 +26,8 @@ Audio recorder and editor for macOS with a dark interface and vivid colors. You 
 **Languages**: English and Spanish. Wavez follows your macOS language.
 
 ## Build
+
+Or just grab the ready-made app from the [latest release](https://github.com/AlvaroNinoS/wavez/releases/latest). It is not notarized: on first launch right-click → Open.
 
 Requires macOS 13 (Ventura) or later and the Command Line Tools / Xcode.
 
