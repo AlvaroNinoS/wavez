@@ -72,6 +72,13 @@ final class EditorModel: ObservableObject {
         status = .idle
     }
 
+    /// Mueve la posición de reproducción. En modo «conservar» se queda dentro de la selección.
+    func seek(_ t: Double) {
+        let lo = mode == .keep ? start : 0, hi = mode == .keep ? end : duration
+        playhead = min(max(t, lo), hi)
+        player?.currentTime = playhead
+    }
+
     func scaleTempo(_ factor: Double) { tempo?.scale(by: factor) }
 
     // MARK: reproducción
@@ -337,8 +344,19 @@ struct TrimWaveform: View {
                         }
                     }
                 }
-                Rectangle().fill(.white).frame(width: 2, height: h)
-                    .offset(x: w * m.playhead / d - 1).opacity(m.playing || m.playhead > m.start ? 0.9 : 0)
+                // Capa para mover la posición de reproducción haciendo clic o arrastrando sobre la onda.
+                Color.clear.contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("wave"))
+                        .onChanged { m.seek(Double($0.location.x / w) * d) })
+                if m.playing || m.playhead > 0.001 {
+                    let x = w * m.playhead / d
+                    Rectangle().fill(.white).frame(width: 2, height: h).offset(x: x - 1).opacity(0.9).allowsHitTesting(false)
+                    Text(preciseTime(m.playhead))
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.white)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(Color.black.opacity(0.65)))
+                        .offset(x: min(max(x - 24, 2), w - 52), y: 4).allowsHitTesting(false)
+                }
                 handle(at: x0, height: h, leading: true)
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("wave")).onChanged { m.setStart(Double($0.location.x / w) * d) })
                 handle(at: x1, height: h, leading: false)
