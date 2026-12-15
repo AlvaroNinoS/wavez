@@ -22,6 +22,13 @@ final class EditorModel: ObservableObject {
     @Published var tempo: TempoInfo?
     @Published var analyzing = true
     @Published var snap: SnapMode = .beat
+    /// Zoom horizontal (1 = canción entera) y segundo en que empieza la parte visible.
+    @Published var zoom: Double = 1
+    @Published var viewStart: Double = 0
+    /// Los actualiza la vista: ancho de la onda en puntos y si el cursor está encima.
+    var waveWidth: CGFloat = 1
+    var hovering = false
+    private var scrollMonitor: Any?
     private var player: AVAudioPlayer?
     private var timer: Timer?
     private let minLength = 0.1
@@ -29,7 +36,7 @@ final class EditorModel: ObservableObject {
     init(url: URL) {
         self.url = url
         Task.detached { [url] in
-            let r = try? AudioExporter.peaks(url: url, buckets: 600)
+            let r = try? AudioExporter.peaks(url: url, perSecond: 100)
             await MainActor.run { [weak self] in
                 guard let self, let r else { return }
                 self.peaks = r.peaks; self.duration = r.duration; self.end = r.duration
@@ -59,7 +66,7 @@ final class EditorModel: ObservableObject {
 
     func setStart(_ t: Double) { start = max(0, min(snapped(t), end - minLength)); playhead = max(playhead, start) }
     func setEnd(_ t: Double) { end = min(duration, max(snapped(t), start + minLength)); playhead = min(playhead, end) }
-    func reset() { stopPlayback(); mode = .keep; start = 0; end = duration; playhead = 0; status = .idle }
+    func reset() { stopPlayback(); zoomToAll(); mode = .keep; start = 0; end = duration; playhead = 0; status = .idle }
 
     func setMode(_ m: EditMode) {
         guard m != mode else { return }
@@ -77,6 +84,60 @@ final class EditorModel: ObservableObject {
         let lo = mode == .keep ? start : 0, hi = mode == .keep ? end : duration
         playhead = min(max(t, lo), hi)
         player?.currentTime = playhead
+    }
+
+    // MARK: zoom y desplazamiento
+
+    static let maxZoom = 200.0
+    var viewDur: Double { duration > 0 ? duration / zoom : 1 }
+
+    private func clampView() { viewStart = min(max(0, viewStart), max(0, duration - viewDur)) }
+
+    func x(_ t: Double, width: CGFloat) -> CGFloat { CGFloat((t - viewStart) / viewDur) * width }
+    func time(atX x: CGFloat, width: CGFloat) -> Double { viewStart + Double(x / max(width, 1)) * viewDur }
+
+    /// Cambia el zoom manteniendo `anchor` (segundos) en la misma posición de la pantalla.
+    func setZoom(_ z: Double, anchor: Double? = nil) {
+        guard duration > 0 else { return }
+        let a = anchor ?? (viewStart + viewDur / 2)
+        let rel = (a - viewStart) / viewDur
+        zoom = min(max(z, 1), min(Self.maxZoom, max(1, duration / 1.5)))
+        viewStart = a - rel * viewDur
+        clampView()
+    }
+
+    func zoomToSelection() {
+        guard duration > 0 else { return }
+        let span = max(end - start, 1) * 1.25
+        zoom = min(max(duration / span, 1), min(Self.maxZoom, max(1, duration / 1.5)))
+        viewStart = (start + end) / 2 - viewDur / 2
+        clampView()
+    }
+
+    func zoomToAll() { zoom = 1; viewStart = 0 }
+    func pan(by seconds: Double) { viewStart += seconds; clampView() }
+
+    /// Si la reproducción sale de la parte visible, pasa la página.
+    private func followPlayhead() {
+        guard zoom > 1.001, playhead < viewStart || playhead > viewStart + viewDur * 0.97 else { return }
+        viewStart = playhead - viewDur * 0.1
+        clampView()
+    }
+
+    /// Rueda / trackpad horizontal sobre la onda desplazan la vista cuando hay zoom.
+    func startScrollMonitor() {
+        guard scrollMonitor == nil else { return }
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self, self.hovering, self.zoom > 1.001 else { return event }
+            let d = event.scrollingDeltaX != 0 ? event.scrollingDeltaX : event.scrollingDeltaY
+            self.pan(by: -Double(d) / Double(max(self.waveWidth, 1)) * self.viewDur)
+            return nil
+        }
+    }
+
+    func stopScrollMonitor() {
+        if let m = scrollMonitor { NSEvent.removeMonitor(m) }
+        scrollMonitor = nil
     }
 
     func scaleTempo(_ factor: Double) { tempo?.scale(by: factor) }
@@ -105,6 +166,7 @@ final class EditorModel: ObservableObject {
         guard let p = player else { return }
         let t = p.currentTime
         playhead = t
+        followPlayhead()
         switch mode {
         case .keep:
             if t >= end || !p.isPlaying { stopPlayback(); playhead = start }
@@ -200,11 +262,15 @@ struct EditorPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(recording.url.lastPathComponent).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-            Picker("", selection: Binding(get: { m.mode }, set: { m.setMode($0) })) {
-                Text("Keep selection").tag(EditMode.keep)
-                Text("Remove selection").tag(EditMode.remove)
-            }.labelsHidden().pickerStyle(.segmented).fixedSize()
-            TrimWaveform(m: m).frame(height: 160)
+            HStack(spacing: 8) {
+                Picker("", selection: Binding(get: { m.mode }, set: { m.setMode($0) })) {
+                    Text("Keep selection").tag(EditMode.keep)
+                    Text("Remove selection").tag(EditMode.remove)
+                }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                Spacer(minLength: 8)
+                zoomControls
+            }
+            TrimWaveform(m: m)
             HStack(spacing: 22) {
                 Button { m.togglePlay() } label: {
                     Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 16, weight: .bold))
@@ -237,6 +303,29 @@ struct EditorPane: View {
         .padding(20)
         .onAppear { player.stop() }
         .onDisappear { m.stopPlayback() }
+    }
+
+    var zoomControls: some View {
+        HStack(spacing: 6) {
+            iconChip("minus", help: "Zoom out") { m.setZoom(m.zoom / 1.6, anchor: anchor) }.disabled(m.zoom <= 1.001)
+            Text(String(format: m.zoom < 10 ? "%.1f×" : "%.0f×", m.zoom))
+                .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.white.opacity(0.6)).frame(minWidth: 38)
+            iconChip("plus", help: "Zoom in") { m.setZoom(m.zoom * 1.6, anchor: anchor) }
+            iconChip("arrow.left.and.right", help: "Zoom to selection") { m.zoomToSelection() }
+            iconChip("arrow.up.left.and.arrow.down.right", help: "Show entire song") { m.zoomToAll() }.disabled(m.zoom <= 1.001)
+        }
+    }
+
+    /// El zoom se centra en la barra de reproducción si está a la vista.
+    var anchor: Double? {
+        m.playhead > m.viewStart && m.playhead < m.viewStart + m.viewDur ? m.playhead : nil
+    }
+
+    func iconChip(_ symbol: String, help: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 26, height: 22).background(Capsule().fill(Color.white.opacity(0.12)))
+        }.buttonStyle(.plain).help(help)
     }
 
     var exportTitle: LocalizedStringKey {
@@ -308,68 +397,107 @@ func preciseTime(_ t: Double) -> String {
 
 struct TrimWaveform: View {
     @ObservedObject var m: EditorModel
+    @State private var pinchBase: Double?
 
     var body: some View {
-        GeometryReader { g in
-            let w = g.size.width, h = g.size.height, d = max(m.duration, 0.001)
-            let x0 = w * m.start / d, x1 = w * m.end / d
-            ZStack(alignment: .topLeading) {
-                Canvas { ctx, size in
-                    let n = max(m.peaks.count, 1), step = size.width / CGFloat(n), mid = size.height / 2
-                    let grad = GraphicsContext.Shading.linearGradient(Gradient(colors: [Theme.violet, Theme.pink, Theme.orange]),
-                                                                      startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
-                    for (i, p) in m.peaks.enumerated() {
-                        let x = CGFloat(i) * step, bh = max(2, CGFloat(p) * mid * 0.95)
-                        let r = Path(roundedRect: CGRect(x: x + step * 0.15, y: mid - bh, width: step * 0.7, height: bh * 2), cornerRadius: 1.5)
-                        let inSel = x + step / 2 >= x0 && x + step / 2 <= x1
-                        switch m.mode {
-                        case .keep: ctx.fill(r, with: inSel ? grad : .color(.white.opacity(0.16)))
-                        case .remove: ctx.fill(r, with: inSel ? .color(Theme.pink.opacity(0.28)) : grad)
+        VStack(spacing: 8) {
+            GeometryReader { g in
+                let w = g.size.width, h = g.size.height
+                let x0 = m.x(m.start, width: w), x1 = m.x(m.end, width: w)
+                ZStack(alignment: .topLeading) {
+                    Canvas { ctx, size in draw(ctx, size) }
+                    // Capa para mover la posición de reproducción con clic o arrastre.
+                    Color.clear.contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("wave"))
+                            .onChanged { m.seek(m.time(atX: $0.location.x, width: w)) })
+                    if m.playing || m.playhead > 0.001 {
+                        let x = m.x(m.playhead, width: w)
+                        if x >= 0 && x <= w {
+                            Rectangle().fill(.white).frame(width: 2, height: h).offset(x: x - 1).opacity(0.9).allowsHitTesting(false)
+                            Text(preciseTime(m.playhead))
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.white)
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Capsule().fill(Color.black.opacity(0.65)))
+                                .offset(x: min(max(x - 24, 2), w - 52), y: 4).allowsHitTesting(false)
                         }
                     }
-                    // Rejilla: pulsos y compases; si los pulsos quedan muy juntos, solo compases.
-                    if let t = m.tempo, m.duration > 0 {
-                        let pps = size.width / m.duration
-                        let beatsVisible = t.period * pps >= 7
-                        if beatsVisible || t.period * 4 * pps >= 7 {
-                            var time = t.offset, k = 0
-                            while time < m.duration {
-                                let isBar = k % 4 == 0
-                                if beatsVisible || isBar {
-                                    let line = Path(CGRect(x: time * pps - 0.5, y: 0, width: 1, height: size.height))
-                                    ctx.fill(line, with: .color(.white.opacity(isBar ? 0.22 : 0.08)))
-                                }
-                                time += t.period; k += 1
-                            }
-                        }
+                    if x0 >= -1 && x0 <= w + 1 {
+                        handle(at: x0, height: h)
+                            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("wave"))
+                                .onChanged { m.setStart(m.time(atX: $0.location.x, width: w)) })
+                    }
+                    if x1 >= -1 && x1 <= w + 1 {
+                        handle(at: x1, height: h)
+                            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("wave"))
+                                .onChanged { m.setEnd(m.time(atX: $0.location.x, width: w)) })
                     }
                 }
-                // Capa para mover la posición de reproducción haciendo clic o arrastrando sobre la onda.
-                Color.clear.contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("wave"))
-                        .onChanged { m.seek(Double($0.location.x / w) * d) })
-                if m.playing || m.playhead > 0.001 {
-                    let x = w * m.playhead / d
-                    Rectangle().fill(.white).frame(width: 2, height: h).offset(x: x - 1).opacity(0.9).allowsHitTesting(false)
-                    Text(preciseTime(m.playhead))
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced)).foregroundStyle(.white)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(Color.black.opacity(0.65)))
-                        .offset(x: min(max(x - 24, 2), w - 52), y: 4).allowsHitTesting(false)
-                }
-                handle(at: x0, height: h, leading: true)
-                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("wave")).onChanged { m.setStart(Double($0.location.x / w) * d) })
-                handle(at: x1, height: h, leading: false)
-                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("wave")).onChanged { m.setEnd(Double($0.location.x / w) * d) })
+                .coordinateSpace(name: "wave")
+                .onAppear { m.waveWidth = w }
+                .onChange(of: w) { m.waveWidth = $0 }
             }
-            .coordinateSpace(name: "wave")
+            .padding(.horizontal, 12)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color.black.opacity(0.35)))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .frame(height: 160)
+            .onHover { m.hovering = $0 }
+            .gesture(MagnificationGesture()
+                .onChanged { v in
+                    if pinchBase == nil { pinchBase = m.zoom }
+                    m.setZoom((pinchBase ?? 1) * Double(v), anchor: m.playhead > m.viewStart && m.playhead < m.viewStart + m.viewDur ? m.playhead : nil)
+                }
+                .onEnded { _ in pinchBase = nil })
+            MiniMap(m: m).frame(height: 8)
         }
-        .padding(.horizontal, 12)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.black.opacity(0.35)))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .onAppear { m.startScrollMonitor() }
+        .onDisappear { m.stopScrollMonitor() }
     }
 
-    func handle(at x: CGFloat, height: CGFloat, leading: Bool) -> some View {
+    private func draw(_ ctx: GraphicsContext, _ size: CGSize) {
+        guard m.duration > 0, !m.peaks.isEmpty else { return }
+        let mid = size.height / 2, pitch: CGFloat = 3
+        let bars = max(1, Int(size.width / pitch))
+        let perSec = Double(m.peaks.count) / m.duration
+        let grad = GraphicsContext.Shading.linearGradient(Gradient(colors: [Theme.violet, Theme.pink, Theme.orange]),
+                                                          startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
+        for i in 0..<bars {
+            let t0 = m.viewStart + Double(i) / Double(bars) * m.viewDur
+            let t1 = m.viewStart + Double(i + 1) / Double(bars) * m.viewDur
+            let lo = max(0, Int(t0 * perSec)), hi = min(m.peaks.count - 1, max(lo, Int(t1 * perSec)))
+            if lo >= m.peaks.count { break }
+            let stride = max(1, (hi - lo) / 64)
+            var p: Float = 0
+            var k = lo
+            while k <= hi { p = max(p, m.peaks[k]); k += stride }
+            let bh = max(2, CGFloat(p) * mid * 0.95)
+            let r = Path(roundedRect: CGRect(x: CGFloat(i) * pitch + 0.5, y: mid - bh, width: pitch - 1, height: bh * 2), cornerRadius: 1)
+            let mt = (t0 + t1) / 2
+            let inSel = mt >= m.start && mt <= m.end
+            switch m.mode {
+            case .keep: ctx.fill(r, with: inSel ? grad : .color(.white.opacity(0.16)))
+            case .remove: ctx.fill(r, with: inSel ? .color(Theme.pink.opacity(0.28)) : grad)
+            }
+        }
+        // Rejilla: pulsos y compases; si los pulsos quedan muy juntos, solo compases.
+        if let t = m.tempo {
+            let pps = size.width / m.viewDur
+            let beatsVisible = t.period * pps >= 7
+            if beatsVisible || t.period * 4 * pps >= 7 {
+                var k = max(0, Int(((m.viewStart - t.offset) / t.period).rounded(.down)))
+                var time = t.offset + Double(k) * t.period
+                while time <= m.viewStart + m.viewDur {
+                    let isBar = k % 4 == 0
+                    if time >= m.viewStart && (beatsVisible || isBar) {
+                        let line = Path(CGRect(x: m.x(time, width: size.width) - 0.5, y: 0, width: 1, height: size.height))
+                        ctx.fill(line, with: .color(.white.opacity(isBar ? 0.38 : 0.16)))
+                    }
+                    time += t.period; k += 1
+                }
+            }
+        }
+    }
+
+    func handle(at x: CGFloat, height: CGFloat) -> some View {
         ZStack {
             Rectangle().fill(Color.clear).frame(width: 22, height: height).contentShape(Rectangle())
             Capsule().fill(Theme.cyan).frame(width: 4, height: height)
@@ -377,5 +505,30 @@ struct TrimWaveform: View {
         }
         .offset(x: x - 11)
         .onHover { $0 ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
+    }
+}
+
+/// Barra de posición: muestra qué parte de la canción se ve y permite arrastrarla (solo con zoom).
+struct MiniMap: View {
+    @ObservedObject var m: EditorModel
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, d = max(m.duration, 0.001)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.08))
+                Capsule().fill(Theme.cyan.opacity(0.35))
+                    .frame(width: max(3, w * (m.end - m.start) / d)).offset(x: w * m.start / d)
+                if m.zoom > 1.001 {
+                    Capsule().strokeBorder(Color.white.opacity(0.85), lineWidth: 1.5)
+                        .frame(width: max(10, w / m.zoom)).offset(x: w * m.viewStart / d)
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                guard m.zoom > 1.001 else { return }
+                m.pan(by: Double(v.location.x / w) * d - m.viewStart - m.viewDur / 2)
+            })
+        }
     }
 }

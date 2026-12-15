@@ -20,6 +20,7 @@ Grabadora y editor de audio para macOS con interfaz oscura y colores vivos. Tú 
 
 **Editor**
 - Recorta arrastrando los tiradores sobre la onda y escucha la selección antes de exportar.
+- **Zoom**: botones +/−, pellizco en el trackpad, «zoom a la selección» y «ver la canción entera». Desplázate en horizontal con el trackpad o arrastra la barra de posición bajo la onda. Acerca para ver la rejilla de pulsos y colocar los tiradores con precisión.
 - Haz clic o arrastra sobre la onda para mover la barra de reproducción y reproducir desde ese punto (dentro de la selección al conservar).
 - **Conservar selección** o **Quitar selección**: elimina un fragmento del medio de una canción y une el resto (con un fundido de 5 ms en la unión para evitar chasquidos).
 - **Detección de tempo**: muestra los BPM de la canción y dibuja la rejilla de pulsos. Los tiradores pueden ajustarse al pulso o al compás más cercano. Si detecta el tempo a la mitad o al doble, corrígelo con los botones ½ y ×2. Es una estimación: funciona mejor con música de pulso estable.

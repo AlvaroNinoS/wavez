@@ -69,3 +69,9 @@
 "Off" = "No";
 "Beat" = "Pulso";
 "Bar" = "Compás";
+
+/* Editor: zoom */
+"Zoom out" = "Alejar";
+"Zoom in" = "Acercar";
+"Zoom to selection" = "Zoom a la selección";
+"Show entire song" = "Ver la canción entera";

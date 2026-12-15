@@ -20,6 +20,7 @@ Audio recorder and editor for macOS with a dark interface and vivid colors. You 
 
 **Editor**
 - Crop by dragging the handles over the waveform, and preview the selection before exporting.
+- **Zoom**: +/− buttons, trackpad pinch, "zoom to selection" and "show entire song". Scroll sideways with the trackpad or drag the position bar under the waveform to move around. Zoom in to see the beat grid and place the handles precisely.
 - Click or drag anywhere on the waveform to move the playhead and play from that point (inside the selection when keeping).
 - **Keep selection** or **Remove selection**: cut a fragment out of the middle of a song and join the rest (with a 5 ms fade at the join to avoid clicks).
 - **Tempo detection**: shows the song's BPM and draws the beat grid. The handles can snap to the nearest beat or bar. If the tempo is detected at half or double speed, fix it with the ½ and ×2 buttons. It is an estimate: it works best on music with a steady beat.

@@ -51,10 +51,12 @@ enum ExportFormat: String, CaseIterable, Identifiable {
 }
 
 enum AudioExporter {
-    /// Picos normalizados (0...1) por tramo, para dibujar la onda, y duración en segundos.
-    static func peaks(url: URL, buckets: Int) throws -> (peaks: [Float], duration: Double) {
+    /// Picos normalizados (0...1), `perSecond` por segundo de audio, y duración en segundos.
+    static func peaks(url: URL, perSecond: Double) throws -> (peaks: [Float], duration: Double) {
         let file = try AVAudioFile(forReading: url)
         let total = max(file.length, 1)
+        let seconds = Double(file.length) / file.processingFormat.sampleRate
+        let buckets = max(1, min(400_000, Int(seconds * perSecond)))
         var out = [Float](repeating: 0, count: buckets)
         let chunk: AVAudioFrameCount = 16_384
         guard let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunk) else { return (out, 0) }
