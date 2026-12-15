@@ -81,3 +81,25 @@
 "Add another piece" = "Añadir otro fragmento";
 "Adjust" = "Ajustar";
 "Delete" = "Eliminar";
+
+/* Editor: joins */
+"CROSSFADE" = "FUNDIDO CRUZADO";
+"Manual" = "Manual";
+"Crossfade length" = "Duración del fundido cruzado";
+"Align joins" = "Alinear uniones";
+"Moves where each cut resumes, by whole beats, to the point that sounds most like the audio before the cut. You can undo it and adjust by hand." = "Mueve el punto donde continúa cada corte, en pulsos enteros, al lugar que más se parece al audio previo al corte. Puedes deshacerlo y ajustarlo a mano.";
+"Undo align" = "Deshacer alineado";
+"Hear joins" = "Oír uniones";
+"Stop" = "Parar";
+"Preparing…" = "Preparando…";
+"Plays a few seconds around each join, with the crossfade applied." = "Reproduce unos segundos alrededor de cada unión, con el fundido aplicado.";
+"Move the resume point one beat earlier" = "Mover el punto de reanudación un pulso antes";
+"Move the resume point one beat later" = "Mover el punto de reanudación un pulso después";
+"Alignment failed" = "No se pudo alinear";
+"No joins to adjust" = "No hay uniones que ajustar";
+"Joins already sound good" = "Las uniones ya suenan bien";
+"%d of %d joins adjusted" = "%d de %d uniones ajustadas";
+"On the beat" = "En pulso";
+"Off the beat" = "Fuera de pulso";
+"Current cut keeps the beat" = "El corte actual mantiene el ritmo";
+"Current cut is off the beat" = "El corte actual descuadra el ritmo";

@@ -4,6 +4,11 @@ import UniformTypeIdentifiers
 
 enum EditMode: String, CaseIterable { case keep, remove }
 
+/// Cómo se unen los tramos: fundido cruzado de 0, un pulso, un compás o una duración manual.
+enum JoinMode: String, CaseIterable { case off, beat, bar, custom }
+
+enum AlignNote: Equatable { case none, working, failed, done(adjusted: Int, total: Int) }
+
 /// Un tramo ya fijado además de la selección activa (los tiradores).
 struct Cut: Identifiable, Equatable {
     let id = UUID()
@@ -27,6 +32,19 @@ final class EditorModel: ObservableObject {
     @Published var status: Status = .idle
     @Published var mode: EditMode = .keep
     @Published var cuts: [Cut] = []
+    @Published var join: JoinMode = .beat
+    @Published var customJoin: Double = 0.3
+    @Published var alignNote: AlignNote = .none
+    @Published var canUndoAlign = false
+    @Published var previewing = false
+    @Published var previewBusy = false
+    private var aligner: JoinAligner?
+    private var alignSnapshot: (cuts: [Cut], start: Double, end: Double)?
+    private var previewPlayer: AVAudioPlayer?
+    private var previewTimer: Timer?
+    private var previewFile: URL?
+    private var previewWindows: [(Double, Double)] = []
+    private var previewIndex = 0
     @Published var tempo: TempoInfo?
     @Published var analyzing = true
     @Published var snap: SnapMode = .beat
@@ -66,7 +84,9 @@ final class EditorModel: ObservableObject {
         return spans.map { $0.start...$0.end }
     }
     /// Duración del audio resultante.
-    var resultDuration: Double { outputRanges.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) } }
+    var resultDuration: Double {
+        outputRanges.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) } - joinLengths.reduce(0, +)
+    }
     /// Hay algún cambio respecto al archivo original.
     var isModified: Bool { mode == .remove || !cuts.isEmpty || start > 0.01 || end < duration - 0.01 }
     var canExport: Bool { duration > 0 && resultDuration >= minLength && status != .working }
@@ -85,7 +105,7 @@ final class EditorModel: ObservableObject {
 
     func setStart(_ t: Double) { start = max(0, min(snapped(t), end - minLength)); playhead = max(playhead, start) }
     func setEnd(_ t: Double) { end = min(duration, max(snapped(t), start + minLength)); playhead = min(playhead, end) }
-    func reset() { stopPlayback(); zoomToAll(); cuts = []; mode = .keep; start = 0; end = duration; playhead = 0; status = .idle }
+    func reset() { stopPlayback(); stopPreview(); zoomToAll(); cuts = []; alignSnapshot = nil; canUndoAlign = false; alignNote = .none; mode = .keep; start = 0; end = duration; playhead = 0; status = .idle }
 
     func setMode(_ m: EditMode) {
         guard m != mode else { return }
@@ -102,6 +122,122 @@ final class EditorModel: ObservableObject {
     func seek(_ t: Double) {
         playhead = min(max(t, 0), duration)
         player?.currentTime = playhead
+    }
+
+    // MARK: uniones
+
+    /// Duración del fundido cruzado según el modo: un pulso, un compás o los milisegundos elegidos a mano.
+    var joinLength: Double {
+        let beat = tempo?.period ?? 0.5
+        switch join {
+        case .off: return 0
+        case .beat: return beat
+        case .bar: return beat * 4
+        case .custom: return customJoin
+        }
+    }
+    /// Con pulso/compás se redondea a pulsos enteros para no descuadrar el ritmo; en manual se respeta lo elegido.
+    var joinLengths: [Double] {
+        AudioExporter.crossfadeLengths(ranges: outputRanges, maxLength: joinLength,
+                                       period: (join == .beat || join == .bar) ? tempo?.period : nil)
+    }
+    /// Instante (en el audio resultante) de cada unión.
+    var outputJoinTimes: [Double] {
+        let r = outputRanges, l = joinLengths
+        var t = 0.0
+        return (0..<max(0, r.count - 1)).map { i in
+            t += (r[i].upperBound - r[i].lowerBound) - l[i]
+            return t + l[i] / 2
+        }
+    }
+
+    func setJoinMilliseconds(_ ms: Double) { customJoin = ms / 1000; join = .custom }
+
+    /// Cuánto se desvía (ms) un tramo quitado de un número entero de pulsos; nil si no hay tempo.
+    func offBeatMilliseconds(length: Double) -> Int? {
+        guard let p = tempo?.period else { return nil }
+        let r = length.truncatingRemainder(dividingBy: p)
+        return Int((min(r, p - r) * 1000).rounded())
+    }
+
+    /// Mueve a mano el punto donde se reanuda el audio tras el corte activo (un pulso por paso).
+    func nudgeResume(_ steps: Int) {
+        let step = tempo?.period ?? 0.05
+        end = min(duration, max(start + minLength, end + Double(steps) * step))
+        playhead = min(playhead, end)
+        status = .idle
+    }
+
+    /// Propone para cada corte el punto de reanudación que mejor empalma (en pulsos enteros). Se puede deshacer.
+    func alignJoins() async {
+        guard mode == .remove, let t = tempo, alignNote != .working else { return }
+        stopPlayback(); stopPreview()
+        alignNote = .working
+        if aligner == nil { let u = url; aligner = await Task.detached { JoinAligner(url: u) }.value }
+        guard let al = aligner else { alignNote = .failed; return }
+        let before = (cuts, start, end)
+        let d = duration, p = t.period
+        var adjusted = 0, total = 0
+        func fix(_ s: Double, _ e: Double) -> Double? {
+            guard s > 0.05, e < d - 0.05 else { return nil }      // un corte al principio o al final no deja unión
+            total += 1
+            let r = al.bestResume(cutStart: s, cutEnd: e, period: p, duration: d)
+            if r.improved { adjusted += 1; return r.end }
+            return e
+        }
+        for i in cuts.indices { if let e = fix(cuts[i].start, cuts[i].end) { cuts[i].end = e } }
+        if let e = fix(start, end) { end = e }
+        if adjusted > 0 { alignSnapshot = before; canUndoAlign = true }
+        alignNote = .done(adjusted: adjusted, total: total)
+        status = .idle
+    }
+
+    func undoAlign() {
+        guard let snap = alignSnapshot else { return }
+        cuts = snap.cuts; start = snap.start; end = snap.end
+        alignSnapshot = nil; canUndoAlign = false; alignNote = .none
+        status = .idle
+    }
+
+    // MARK: preescucha de uniones
+
+    /// Genera el resultado completo en un archivo temporal y reproduce unos segundos alrededor de cada unión.
+    func togglePreviewJoins() async {
+        if previewing { stopPreview(); return }
+        let ranges = outputRanges, joins = joinLengths
+        guard ranges.count > 1, !previewBusy else { return }
+        stopPlayback()
+        previewBusy = true
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("wavez-preview-\(UUID().uuidString).wav")
+        let src = url
+        let ok = await Task.detached { (try? AudioExporter.export(source: src, ranges: ranges, joins: joins, format: .wav, to: tmp)) != nil }.value
+        previewBusy = false
+        guard ok, let p = try? AVAudioPlayer(contentsOf: tmp) else { try? FileManager.default.removeItem(at: tmp); return }
+        previewFile = tmp; previewPlayer = p
+        previewWindows = outputJoinTimes.map { (max(0, $0 - 3), min(p.duration, $0 + 3)) }
+        previewIndex = 0; previewing = true
+        playPreviewWindow()
+        previewTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.previewTick() }
+        }
+    }
+
+    private func playPreviewWindow() {
+        guard let p = previewPlayer, previewIndex < previewWindows.count else { stopPreview(); return }
+        p.currentTime = previewWindows[previewIndex].0
+        p.play()
+    }
+
+    private func previewTick() {
+        guard let p = previewPlayer, previewIndex < previewWindows.count else { stopPreview(); return }
+        if p.currentTime >= previewWindows[previewIndex].1 || !p.isPlaying { previewIndex += 1; playPreviewWindow() }
+    }
+
+    func stopPreview() {
+        previewTimer?.invalidate(); previewTimer = nil
+        previewPlayer?.stop(); previewPlayer = nil
+        if let f = previewFile { try? FileManager.default.removeItem(at: f) }
+        previewFile = nil; previewing = false
     }
 
     // MARK: varios cortes
@@ -232,9 +368,9 @@ final class EditorModel: ObservableObject {
         case .remove: suffix = " " + String(localized: "(cut)")
         }
         let dest = AudioExporter.uniqueURL(in: folder, base: url.deletingPathExtension().lastPathComponent + suffix, ext: format.ext)
-        let ranges = outputRanges
+        let ranges = outputRanges, joins = joinLengths
         let (src, f) = (url, format)
-        let ok = await Task.detached { (try? AudioExporter.export(source: src, ranges: ranges, format: f, to: dest)) != nil }.value
+        let ok = await Task.detached { (try? AudioExporter.export(source: src, ranges: ranges, joins: joins, format: f, to: dest)) != nil }.value
         if ok { status = .done(dest); return dest }
         try? FileManager.default.removeItem(at: dest)
         status = .failed; return nil
@@ -303,6 +439,12 @@ struct EditorPane: View {
     }
 
     var body: some View {
+        ScrollView(.vertical, showsIndicators: false) { content }
+            .onAppear { player.stop() }
+            .onDisappear { m.stopPlayback(); m.stopPreview() }
+    }
+
+    var content: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(recording.url.lastPathComponent).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
             HStack(spacing: 8) {
@@ -326,6 +468,7 @@ struct EditorPane: View {
                     .foregroundStyle(.white.opacity(m.isModified ? 0.7 : 0.25)).disabled(!m.isModified)
             }
             tempoRow
+            joinsSection
             Divider().overlay(Color.white.opacity(0.08))
             HStack(alignment: .bottom, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -342,11 +485,8 @@ struct EditorPane: View {
                         .background(Capsule().fill(Theme.brand)).foregroundStyle(.white)
                 }.buttonStyle(.plain).disabled(!m.canExport).opacity(m.canExport ? 1 : 0.4)
             }
-            Spacer(minLength: 0)
         }
         .padding(20)
-        .onAppear { player.stop() }
-        .onDisappear { m.stopPlayback() }
     }
 
     var cutsRow: some View {
@@ -360,6 +500,10 @@ struct EditorPane: View {
                 HStack(spacing: 6) {
                     ForEach(m.cuts) { c in
                         HStack(spacing: 6) {
+                            if m.mode == .remove, let off = m.offBeatMilliseconds(length: c.end - c.start) {
+                                Circle().fill(off <= 30 ? Color.green : Theme.orange).frame(width: 7, height: 7)
+                                    .help(off <= 30 ? LocalizedStringKey("On the beat") : LocalizedStringKey("Off the beat"))
+                            }
                             Button { m.activate(c.id) } label: {
                                 Text("\(preciseTime(c.start)) – \(preciseTime(c.end))")
                                     .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.white)
@@ -375,6 +519,72 @@ struct EditorPane: View {
                 }
             }
         }.frame(height: 26)
+    }
+
+    var joinsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("CROSSFADE").font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(.white.opacity(0.4))
+                HStack(spacing: 14) {
+                    Picker("", selection: $m.join) {
+                        Text("Off").tag(JoinMode.off)
+                        Text("Beat").tag(JoinMode.beat)
+                        Text("Bar").tag(JoinMode.bar)
+                        Text("Manual").tag(JoinMode.custom)
+                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                    Slider(value: Binding(get: { m.joinLength * 1000 }, set: { m.setJoinMilliseconds($0) }), in: 0...4000, step: 10)
+                        .frame(width: 130).tint(Theme.pink).help("Crossfade length")
+                    Text(String(format: "%d ms", Int((m.joinLength * 1000).rounded())))
+                        .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.white.opacity(0.7))
+                        .frame(width: 64, alignment: .leading)
+                }
+            }
+            HStack(spacing: 8) {
+                actionChip("wand.and.stars", "Align joins", help: "Moves where each cut resumes, by whole beats, to the point that sounds most like the audio before the cut. You can undo it and adjust by hand.",
+                           enabled: m.mode == .remove && m.tempo != nil && m.alignNote != .working) { Task { await m.alignJoins() } }
+                if m.canUndoAlign { actionChip("arrow.uturn.backward", "Undo align", help: "Undo align", enabled: true) { m.undoAlign() } }
+                actionChip(m.previewing ? "stop.fill" : "ear", m.previewing ? "Stop" : (m.previewBusy ? "Preparing…" : "Hear joins"),
+                           help: "Plays a few seconds around each join, with the crossfade applied.",
+                           enabled: m.outputRanges.count > 1 && !m.previewBusy) { Task { await m.togglePreviewJoins() } }
+                if m.mode == .remove {
+                    HStack(spacing: 4) {
+                        iconChip("chevron.left", help: "Move the resume point one beat earlier") { m.nudgeResume(-1) }
+                        iconChip("chevron.right", help: "Move the resume point one beat later") { m.nudgeResume(1) }
+                    }
+                }
+                alignStatus
+                Spacer(minLength: 0)
+            }
+            if m.mode == .remove, let off = m.offBeatMilliseconds(length: m.end - m.start) {
+                HStack(spacing: 6) {
+                    Circle().fill(off <= 30 ? Color.green : Theme.orange).frame(width: 7, height: 7)
+                    Text(off <= 30 ? LocalizedStringKey("Current cut keeps the beat") : LocalizedStringKey("Current cut is off the beat"))
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+                    if off > 30 { Text(String(format: "(%d ms)", off)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.4)) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder var alignStatus: some View {
+        switch m.alignNote {
+        case .working: ProgressView().controlSize(.small)
+        case .failed: Text("Alignment failed").font(.system(size: 11)).foregroundStyle(Theme.orange)
+        case .done(let adjusted, let total):
+            Group {
+                if total == 0 { Text("No joins to adjust") }
+                else if adjusted == 0 { Text("Joins already sound good") }
+                else { Text(String(format: String(localized: "%d of %d joins adjusted"), adjusted, total)) }
+            }.font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+        case .none: EmptyView()
+        }
+    }
+
+    func actionChip(_ symbol: String, _ title: LocalizedStringKey, help: LocalizedStringKey, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                .padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(Color.white.opacity(0.12)))
+        }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.4).help(help)
     }
 
     var zoomControls: some View {

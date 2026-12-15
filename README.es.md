@@ -24,6 +24,11 @@ Grabadora y editor de audio para macOS con interfaz oscura y colores vivos. Tú 
 - Haz clic o arrastra sobre la onda para mover la barra de reproducción y reproducir desde ese punto (dentro de la selección al conservar).
 - **Conservar selección** o **Quitar selección**: elimina un fragmento del medio de una canción y une el resto (con un fundido de 5 ms en la unión para evitar chasquidos).
 - **Varios cortes de una vez**: pulsa «Añadir otro corte» (o «Añadir otro fragmento» al conservar) para fijar la selección actual y elegir otra. Los cortes fijados aparecen como etiquetas: haz clic en una para ajustarla o en ✕ para borrarla. Los cortes que se solapan se unen y todas las uniones llevan el mismo fundido de 5 ms.
+- **Uniones inteligentes** (todo se puede retocar a mano):
+  - **Fundido cruzado** entre las partes que quedan: no, un pulso, un compás o una duración manual en milisegundos. El solape usa solo audio que conservas, nunca el que quitaste, y se redondea a pulsos enteros para que el ritmo no se descuadre.
+  - **Alinear uniones** propone, para cada corte, el punto donde la música continúa (en pulsos enteros, como máximo ±8) que más se parece al audio previo al corte, comparando armonía y nivel. Solo mueve un corte si la nueva unión es claramente mejor, y se puede deshacer.
+  - Los botones de **punto de reanudación** mueven el final del corte actual de pulso en pulso; los tiradores y las etiquetas siguen funcionando igual.
+  - **Oír uniones** reproduce unos segundos alrededor de cada unión con el fundido aplicado, y un punto indica si cada corte mantiene el ritmo.
 - **Detección de tempo**: muestra los BPM de la canción y dibuja la rejilla de pulsos. Los tiradores pueden ajustarse al pulso o al compás más cercano. Si detecta el tempo a la mitad o al doble, corrígelo con los botones ½ y ×2. Es una estimación: funciona mejor con música de pulso estable.
 - Formatos de exportación: AAC (.m4a), Apple Lossless (.m4a), WAV, AIFF y FLAC. MP3 no está disponible porque macOS no incluye codificador MP3.
 - Abre cualquier archivo de audio con «Abrir…».

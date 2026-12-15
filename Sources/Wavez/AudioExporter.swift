@@ -79,25 +79,48 @@ enum AudioExporter {
         return (out.map { $0 / top }, Double(file.length) / file.processingFormat.sampleRate)
     }
 
+    /// Duración (s) del fundido cruzado en cada unión entre tramos consecutivos. Con tempo conocido se redondea
+    /// a pulsos enteros para que el ritmo no se descuadre. Nunca supera la mitad de ninguno de los dos tramos.
+    static func crossfadeLengths(ranges: [ClosedRange<Double>], maxLength: Double, period: Double?) -> [Double] {
+        guard ranges.count > 1 else { return [] }
+        return (0..<ranges.count - 1).map { i in
+            guard maxLength > 0 else { return 0 }
+            let a = ranges[i].upperBound - ranges[i].lowerBound
+            let b = ranges[i + 1].upperBound - ranges[i + 1].lowerBound
+            var l = min(maxLength, a / 2, b / 2)
+            if let p = period, p > 0 { l = (l / p + 1e-6).rounded(.down) * p }
+            return l >= 0.02 ? l : 0
+        }
+    }
+
     /// Escribe en `dest` la concatenación de `ranges` (segundos) del origen, en el formato elegido.
-    /// Si hay varios tramos, se aplica un fundido de 5 ms en cada unión para evitar chasquidos.
-    static func export(source: URL, ranges: [ClosedRange<Double>], format: ExportFormat, to dest: URL) throws {
+    /// `joins[i] > 0` solapa el final del tramo i con el principio del i+1 con un fundido de potencia constante
+    /// (solo con audio que se conserva); si es 0, la unión lleva un fundido de 5 ms para evitar chasquidos.
+    static func export(source: URL, ranges: [ClosedRange<Double>], joins: [Double] = [], format: ExportFormat, to dest: URL) throws {
         let src = try AVAudioFile(forReading: source)
         let fmt = src.processingFormat
+        let sr = fmt.sampleRate
         let channels = Int(fmt.channelCount)
-        let spans: [(first: AVAudioFramePosition, last: AVAudioFramePosition)] = ranges.compactMap {
-            let first = AVAudioFramePosition(max(0, $0.lowerBound) * fmt.sampleRate)
-            let last = min(src.length, AVAudioFramePosition($0.upperBound * fmt.sampleRate))
+        let spans: [(first: Int64, last: Int64)] = ranges.compactMap {
+            let first = Int64(max(0, $0.lowerBound) * sr)
+            let last = min(src.length, Int64($0.upperBound * sr))
             return last > first ? (first, last) : nil
         }
-        guard !spans.isEmpty, let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: 32_768) else { throw WavezError.exportFailed }
-        let dst = try AVAudioFile(forWriting: dest, settings: format.settings(rate: fmt.sampleRate, channels: channels),
+        guard !spans.isEmpty, spans.count == ranges.count, let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: 32_768) else { throw WavezError.exportFailed }
+        let cross: [Int64] = (0..<spans.count - 1).map { i in
+            guard joins.count == spans.count - 1 else { return 0 }
+            let frames = Int64(joins[i] * sr)
+            return min(frames, (spans[i].last - spans[i].first) / 2, (spans[i + 1].last - spans[i + 1].first) / 2)
+        }
+        let dst = try AVAudioFile(forWriting: dest, settings: format.settings(rate: sr, channels: channels),
                                   commonFormat: .pcmFormatFloat32, interleaved: false)
-        let fade = max(1, Int(fmt.sampleRate * 0.005))
-        for (idx, span) in spans.enumerated() {
-            src.framePosition = span.first
-            let total = Int(span.last - span.first)
-            let fadeIn = idx > 0, fadeOut = idx < spans.count - 1
+        let fade = max(1, Int(sr * 0.005))
+
+        /// Copia [first, last) y, si se pide, aplica un fundido corto al principio o al final.
+        func writeBody(_ first: Int64, _ last: Int64, fadeIn: Bool, fadeOut: Bool) throws {
+            guard last > first else { return }
+            src.framePosition = first
+            let total = Int(last - first)
             var done = 0
             while done < total {
                 try src.read(into: buf, frameCount: AVAudioFrameCount(min(32_768, total - done)))
@@ -115,6 +138,32 @@ enum AudioExporter {
                 try dst.write(from: buf)
                 done += len
             }
+        }
+
+        /// Mezcla con potencia constante el final de un tramo (aStart) y el principio del siguiente (bStart).
+        func writeCrossfade(aStart: Int64, bStart: Int64, frames: Int) throws {
+            guard let a = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(frames)),
+                  let b = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(frames)) else { throw WavezError.exportFailed }
+            src.framePosition = aStart; try src.read(into: a, frameCount: AVAudioFrameCount(frames))
+            src.framePosition = bStart; try src.read(into: b, frameCount: AVAudioFrameCount(frames))
+            let n = Int(min(a.frameLength, b.frameLength))
+            guard n > 0, let da = a.floatChannelData, let db = b.floatChannelData else { return }
+            for i in 0..<n {
+                let x = Float(i) / Float(max(n - 1, 1)) * .pi / 2
+                let ga = cos(x), gb = sin(x)
+                for c in 0..<channels { da[c][i] = da[c][i] * ga + db[c][i] * gb }
+            }
+            a.frameLength = AVAudioFrameCount(n)
+            try dst.write(from: a)
+        }
+
+        for idx in 0..<spans.count {
+            let sp = spans[idx]
+            let inCross = idx > 0 ? cross[idx - 1] : 0
+            let outCross = idx < spans.count - 1 ? cross[idx] : 0
+            try writeBody(sp.first + inCross, sp.last - outCross,
+                          fadeIn: idx > 0 && inCross == 0, fadeOut: idx < spans.count - 1 && outCross == 0)
+            if outCross > 0 { try writeCrossfade(aStart: sp.last - outCross, bStart: spans[idx + 1].first, frames: Int(outCross)) }
         }
     }
 

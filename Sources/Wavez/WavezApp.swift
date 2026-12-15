@@ -10,11 +10,11 @@ struct WavezApp: App {
             ContentView()
                 .environmentObject(recorder)
                 .environmentObject(player)
-                .frame(minWidth: 760, minHeight: 720)
+                .frame(minWidth: 760, minHeight: 760)
                 .preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 820, height: 800)
+        .defaultSize(width: 820, height: 880)
     }
 }
