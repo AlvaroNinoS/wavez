@@ -23,6 +23,7 @@ Grabadora y editor de audio para macOS con interfaz oscura y colores vivos. Tú 
 - **Zoom**: botones +/−, pellizco en el trackpad, «zoom a la selección» y «ver la canción entera». Desplázate en horizontal con el trackpad o arrastra la barra de posición bajo la onda. Acerca para ver la rejilla de pulsos y colocar los tiradores con precisión.
 - Haz clic o arrastra sobre la onda para mover la barra de reproducción y reproducir desde ese punto (dentro de la selección al conservar).
 - **Conservar selección** o **Quitar selección**: elimina un fragmento del medio de una canción y une el resto (con un fundido de 5 ms en la unión para evitar chasquidos).
+- **Varios cortes de una vez**: pulsa «Añadir otro corte» (o «Añadir otro fragmento» al conservar) para fijar la selección actual y elegir otra. Los cortes fijados aparecen como etiquetas: haz clic en una para ajustarla o en ✕ para borrarla. Los cortes que se solapan se unen y todas las uniones llevan el mismo fundido de 5 ms.
 - **Detección de tempo**: muestra los BPM de la canción y dibuja la rejilla de pulsos. Los tiradores pueden ajustarse al pulso o al compás más cercano. Si detecta el tempo a la mitad o al doble, corrígelo con los botones ½ y ×2. Es una estimación: funciona mejor con música de pulso estable.
 - Formatos de exportación: AAC (.m4a), Apple Lossless (.m4a), WAV, AIFF y FLAC. MP3 no está disponible porque macOS no incluye codificador MP3.
 - Abre cualquier archivo de audio con «Abrir…».

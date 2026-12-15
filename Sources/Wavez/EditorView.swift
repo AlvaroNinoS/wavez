@@ -3,6 +3,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum EditMode: String, CaseIterable { case keep, remove }
+
+/// Un tramo ya fijado además de la selección activa (los tiradores).
+struct Cut: Identifiable, Equatable {
+    let id = UUID()
+    var start: Double
+    var end: Double
+}
 enum SnapMode: String, CaseIterable { case off, beat, bar }
 
 @MainActor
@@ -19,6 +26,7 @@ final class EditorModel: ObservableObject {
     @Published var format: ExportFormat = .m4a
     @Published var status: Status = .idle
     @Published var mode: EditMode = .keep
+    @Published var cuts: [Cut] = []
     @Published var tempo: TempoInfo?
     @Published var analyzing = true
     @Published var snap: SnapMode = .beat
@@ -50,11 +58,22 @@ final class EditorModel: ObservableObject {
 
     // MARK: selección
 
+    /// Tramos seleccionados (los fijados más la selección activa), ordenados y sin solapes.
+    var regions: [RangeMath.Span] { RangeMath.merged(cuts.map { ($0.start, $0.end) } + [(start, end)]) }
+    /// Los tramos de audio que acaban en el archivo: lo seleccionado o, al quitar, lo que queda.
+    var outputRanges: [ClosedRange<Double>] {
+        let spans = mode == .keep ? regions : RangeMath.complement(of: regions, duration: duration)
+        return spans.map { $0.start...$0.end }
+    }
     /// Duración del audio resultante.
-    var resultDuration: Double { mode == .keep ? end - start : duration - (end - start) }
+    var resultDuration: Double { outputRanges.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) } }
     /// Hay algún cambio respecto al archivo original.
-    var isModified: Bool { mode == .remove || start > 0.01 || end < duration - 0.01 }
+    var isModified: Bool { mode == .remove || !cuts.isEmpty || start > 0.01 || end < duration - 0.01 }
     var canExport: Bool { duration > 0 && resultDuration >= minLength && status != .working }
+
+    func covered(_ t: Double) -> Bool {
+        (t >= start && t <= end) || cuts.contains { t >= $0.start && t <= $0.end }
+    }
 
     /// Acerca `t` al pulso (o compás) más cercano; los extremos del archivo también cuentan.
     func snapped(_ t: Double) -> Double {
@@ -66,25 +85,53 @@ final class EditorModel: ObservableObject {
 
     func setStart(_ t: Double) { start = max(0, min(snapped(t), end - minLength)); playhead = max(playhead, start) }
     func setEnd(_ t: Double) { end = min(duration, max(snapped(t), start + minLength)); playhead = min(playhead, end) }
-    func reset() { stopPlayback(); zoomToAll(); mode = .keep; start = 0; end = duration; playhead = 0; status = .idle }
+    func reset() { stopPlayback(); zoomToAll(); cuts = []; mode = .keep; start = 0; end = duration; playhead = 0; status = .idle }
 
     func setMode(_ m: EditMode) {
         guard m != mode else { return }
         stopPlayback()
         mode = m
         // Quitar todo el archivo no tiene sentido: propone un fragmento central.
-        if m == .remove, start <= 0.01, end >= duration - 0.01 {
+        if m == .remove, cuts.isEmpty, start <= 0.01, end >= duration - 0.01 {
             start = snapped(duration * 0.4); end = max(start + minLength, snapped(duration * 0.6))
         }
         status = .idle
     }
 
-    /// Mueve la posición de reproducción. En modo «conservar» se queda dentro de la selección.
+    /// Mueve la posición de reproducción a cualquier punto de la canción.
     func seek(_ t: Double) {
-        let lo = mode == .keep ? start : 0, hi = mode == .keep ? end : duration
-        playhead = min(max(t, lo), hi)
+        playhead = min(max(t, 0), duration)
         player?.currentTime = playhead
     }
+
+    // MARK: varios cortes
+
+    /// Fija la selección actual como un corte más y deja los tiradores listos para otro tramo.
+    func addCut() {
+        guard end - start >= minLength else { return }
+        cuts.append(Cut(start: start, end: end))
+        let len = min(end - start, max(1, duration * 0.08))
+        var s = end + 0.5
+        if s + len > duration { s = max(0, start - 0.5 - len) }
+        let e = min(duration, s + len)
+        start = s; end = max(e, s + minLength)
+        let ss = snapped(start), se = snapped(end)
+        if se - ss >= minLength { start = ss; end = se }
+        playhead = start
+        status = .idle
+    }
+
+    /// Intercambia la selección activa con un corte fijado para poder ajustarlo.
+    func activate(_ id: Cut.ID) {
+        guard let i = cuts.firstIndex(where: { $0.id == id }) else { return }
+        let old = (start, end)
+        (start, end) = (cuts[i].start, cuts[i].end)
+        cuts[i].start = old.0; cuts[i].end = old.1
+        playhead = start
+        status = .idle
+    }
+
+    func removeCut(_ id: Cut.ID) { cuts.removeAll { $0.id == id }; status = .idle }
 
     // MARK: zoom y desplazamiento
 
@@ -144,18 +191,19 @@ final class EditorModel: ObservableObject {
 
     // MARK: reproducción
 
+    /// `t` si cae dentro de lo que sonará; si no, el inicio del siguiente tramo; nil si ya no queda nada.
+    private func nextPlayable(_ t: Double) -> Double? {
+        for r in outputRanges where t < r.upperBound - 0.001 { return max(t, r.lowerBound) }
+        return nil
+    }
+
     func togglePlay() {
         if playing { stopPlayback(); return }
         guard let p = try? AVAudioPlayer(contentsOf: url) else { return }
         player = p
-        switch mode {
-        case .keep:
-            p.currentTime = (playhead >= start && playhead < end - 0.05) ? playhead : start
-        case .remove:
-            // Empieza 2 s antes del corte para oír cómo queda la unión.
-            let inCut = playhead >= start && playhead < end
-            p.currentTime = (playhead > 0 && playhead < duration - 0.05 && !inCut) ? playhead : max(0, start - 2)
-        }
+        // Al quitar, empieza 2 s antes del corte para oír cómo queda la unión.
+        let from = (mode == .remove && playhead <= 0.001) ? max(0, start - 2) : playhead
+        p.currentTime = nextPlayable(from) ?? outputRanges.first?.lowerBound ?? 0
         p.play(); playing = true
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
@@ -167,13 +215,8 @@ final class EditorModel: ObservableObject {
         let t = p.currentTime
         playhead = t
         followPlayhead()
-        switch mode {
-        case .keep:
-            if t >= end || !p.isPlaying { stopPlayback(); playhead = start }
-        case .remove:
-            if t >= start && t < end { p.currentTime = end }
-            if !p.isPlaying { stopPlayback(); playhead = start }
-        }
+        guard p.isPlaying, let target = nextPlayable(t) else { stopPlayback(); playhead = start; return }
+        if target > t + 0.001 { p.currentTime = target; playhead = target }   // salta lo que se quita
     }
 
     func stopPlayback() { timer?.invalidate(); timer = nil; player?.stop(); player = nil; playing = false }
@@ -189,7 +232,7 @@ final class EditorModel: ObservableObject {
         case .remove: suffix = " " + String(localized: "(cut)")
         }
         let dest = AudioExporter.uniqueURL(in: folder, base: url.deletingPathExtension().lastPathComponent + suffix, ext: format.ext)
-        let ranges: [ClosedRange<Double>] = mode == .keep ? [start...end] : [0...start, end...duration]
+        let ranges = outputRanges
         let (src, f) = (url, format)
         let ok = await Task.detached { (try? AudioExporter.export(source: src, ranges: ranges, format: f, to: dest)) != nil }.value
         if ok { status = .done(dest); return dest }
@@ -271,6 +314,7 @@ struct EditorPane: View {
                 zoomControls
             }
             TrimWaveform(m: m)
+            cutsRow
             HStack(spacing: 22) {
                 Button { m.togglePlay() } label: {
                     Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 16, weight: .bold))
@@ -303,6 +347,34 @@ struct EditorPane: View {
         .padding(20)
         .onAppear { player.stop() }
         .onDisappear { m.stopPlayback() }
+    }
+
+    var cutsRow: some View {
+        HStack(spacing: 10) {
+            Button { m.addCut() } label: {
+                Label(m.mode == .remove ? LocalizedStringKey("Add another cut") : LocalizedStringKey("Add another piece"), systemImage: "plus")
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(Color.white.opacity(0.12)))
+            }.buttonStyle(.plain)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(m.cuts) { c in
+                        HStack(spacing: 6) {
+                            Button { m.activate(c.id) } label: {
+                                Text("\(preciseTime(c.start)) – \(preciseTime(c.end))")
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.white)
+                            }.buttonStyle(.plain).help("Adjust")
+                            Button { m.removeCut(c.id) } label: {
+                                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.6))
+                            }.buttonStyle(.plain).help("Delete")
+                        }
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background(Capsule().fill(Theme.cyan.opacity(0.18)))
+                        .overlay(Capsule().strokeBorder(Theme.cyan.opacity(0.5), lineWidth: 1))
+                    }
+                }
+            }
+        }.frame(height: 26)
     }
 
     var zoomControls: some View {
@@ -472,10 +544,17 @@ struct TrimWaveform: View {
             let bh = max(2, CGFloat(p) * mid * 0.95)
             let r = Path(roundedRect: CGRect(x: CGFloat(i) * pitch + 0.5, y: mid - bh, width: pitch - 1, height: bh * 2), cornerRadius: 1)
             let mt = (t0 + t1) / 2
-            let inSel = mt >= m.start && mt <= m.end
+            let inSel = m.covered(mt)
             switch m.mode {
             case .keep: ctx.fill(r, with: inSel ? grad : .color(.white.opacity(0.16)))
             case .remove: ctx.fill(r, with: inSel ? .color(Theme.pink.opacity(0.28)) : grad)
+            }
+        }
+        // Límites de los cortes ya fijados.
+        for c in m.cuts {
+            for t in [c.start, c.end] {
+                let x = m.x(t, width: size.width)
+                if x >= 0 && x <= size.width { ctx.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: size.height)), with: .color(Theme.cyan.opacity(0.5))) }
             }
         }
         // Rejilla: pulsos y compases; si los pulsos quedan muy juntos, solo compases.
@@ -517,8 +596,10 @@ struct MiniMap: View {
             let w = g.size.width, d = max(m.duration, 0.001)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.08))
-                Capsule().fill(Theme.cyan.opacity(0.35))
-                    .frame(width: max(3, w * (m.end - m.start) / d)).offset(x: w * m.start / d)
+                ForEach(Array(m.regions.enumerated()), id: \.offset) { _, r in
+                    Capsule().fill(Theme.cyan.opacity(0.35))
+                        .frame(width: max(3, w * (r.end - r.start) / d)).offset(x: w * r.start / d)
+                }
                 if m.zoom > 1.001 {
                     Capsule().strokeBorder(Color.white.opacity(0.85), lineWidth: 1.5)
                         .frame(width: max(10, w / m.zoom)).offset(x: w * m.viewStart / d)

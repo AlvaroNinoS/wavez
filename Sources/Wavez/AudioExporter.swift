@@ -127,3 +127,30 @@ enum AudioExporter {
         return url
     }
 }
+
+/// Operaciones sobre tramos de tiempo (segundos).
+enum RangeMath {
+    typealias Span = (start: Double, end: Double)
+
+    /// Ordena y une tramos que se solapan o se tocan.
+    static func merged(_ spans: [Span]) -> [Span] {
+        var out: [Span] = []
+        for s in spans.filter({ $0.end > $0.start }).sorted(by: { $0.start < $1.start }) {
+            if let last = out.last, s.start <= last.end + 0.001 { out[out.count - 1].end = max(last.end, s.end) }
+            else { out.append(s) }
+        }
+        return out
+    }
+
+    /// Lo que queda de [0, duration] al quitar `removed` (que debe venir unido y ordenado).
+    static func complement(of removed: [Span], duration: Double) -> [Span] {
+        var out: [Span] = []
+        var cursor = 0.0
+        for r in removed {
+            if r.start - cursor > 0.001 { out.append((cursor, r.start)) }
+            cursor = max(cursor, r.end)
+        }
+        if duration - cursor > 0.001 { out.append((cursor, duration)) }
+        return out
+    }
+}

@@ -23,6 +23,7 @@ Audio recorder and editor for macOS with a dark interface and vivid colors. You 
 - **Zoom**: +/− buttons, trackpad pinch, "zoom to selection" and "show entire song". Scroll sideways with the trackpad or drag the position bar under the waveform to move around. Zoom in to see the beat grid and place the handles precisely.
 - Click or drag anywhere on the waveform to move the playhead and play from that point (inside the selection when keeping).
 - **Keep selection** or **Remove selection**: cut a fragment out of the middle of a song and join the rest (with a 5 ms fade at the join to avoid clicks).
+- **Several cuts in one go**: press "Add another cut" (or "Add another piece" when keeping) to lock the current selection and pick another one. Locked cuts appear as chips: click one to adjust it, ✕ to delete it. Overlapping cuts are merged, and every join gets the same 5 ms fade.
 - **Tempo detection**: shows the song's BPM and draws the beat grid. The handles can snap to the nearest beat or bar. If the tempo is detected at half or double speed, fix it with the ½ and ×2 buttons. It is an estimate: it works best on music with a steady beat.
 - Export formats: AAC (.m4a), Apple Lossless (.m4a), WAV, AIFF and FLAC. MP3 is not available because macOS ships no MP3 encoder.
 - Open any audio file with "Open…".

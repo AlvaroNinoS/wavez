@@ -75,3 +75,9 @@
 "Zoom in" = "Acercar";
 "Zoom to selection" = "Zoom a la selección";
 "Show entire song" = "Ver la canción entera";
+
+/* Editor: several cuts */
+"Add another cut" = "Añadir otro corte";
+"Add another piece" = "Añadir otro fragmento";
+"Adjust" = "Ajustar";
+"Delete" = "Eliminar";
