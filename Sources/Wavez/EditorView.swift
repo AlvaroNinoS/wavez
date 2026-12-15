@@ -2,6 +2,9 @@ import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum EditMode: String, CaseIterable { case keep, remove }
+enum SnapMode: String, CaseIterable { case off, beat, bar }
+
 @MainActor
 final class EditorModel: ObservableObject {
     enum Status: Equatable { case idle, working, done(URL), failed }
@@ -15,6 +18,10 @@ final class EditorModel: ObservableObject {
     @Published var playing = false
     @Published var format: ExportFormat = .m4a
     @Published var status: Status = .idle
+    @Published var mode: EditMode = .keep
+    @Published var tempo: TempoInfo?
+    @Published var analyzing = true
+    @Published var snap: SnapMode = .beat
     private var player: AVAudioPlayer?
     private var timer: Timer?
     private let minLength = 0.1
@@ -28,37 +35,94 @@ final class EditorModel: ObservableObject {
                 self.peaks = r.peaks; self.duration = r.duration; self.end = r.duration
             }
         }
+        Task.detached { [url] in
+            let t = try? TempoDetector.analyze(url: url)
+            await MainActor.run { [weak self] in self?.tempo = t; self?.analyzing = false }
+        }
     }
 
-    var isCropped: Bool { start > 0.01 || end < duration - 0.01 }
-    func setStart(_ t: Double) { start = max(0, min(t, end - minLength)); playhead = max(playhead, start) }
-    func setEnd(_ t: Double) { end = min(duration, max(t, start + minLength)); playhead = min(playhead, end) }
-    func reset() { start = 0; end = duration; playhead = 0; status = .idle }
+    // MARK: selección
+
+    /// Duración del audio resultante.
+    var resultDuration: Double { mode == .keep ? end - start : duration - (end - start) }
+    /// Hay algún cambio respecto al archivo original.
+    var isModified: Bool { mode == .remove || start > 0.01 || end < duration - 0.01 }
+    var canExport: Bool { duration > 0 && resultDuration >= minLength && status != .working }
+
+    /// Acerca `t` al pulso (o compás) más cercano; los extremos del archivo también cuentan.
+    func snapped(_ t: Double) -> Double {
+        guard snap != .off, let tempo else { return t }
+        let step = tempo.period * (snap == .bar ? 4 : 1)
+        let grid = tempo.offset + ((t - tempo.offset) / step).rounded() * step
+        return [grid, 0, duration].min { abs($0 - t) < abs($1 - t) } ?? t
+    }
+
+    func setStart(_ t: Double) { start = max(0, min(snapped(t), end - minLength)); playhead = max(playhead, start) }
+    func setEnd(_ t: Double) { end = min(duration, max(snapped(t), start + minLength)); playhead = min(playhead, end) }
+    func reset() { stopPlayback(); mode = .keep; start = 0; end = duration; playhead = 0; status = .idle }
+
+    func setMode(_ m: EditMode) {
+        guard m != mode else { return }
+        stopPlayback()
+        mode = m
+        // Quitar todo el archivo no tiene sentido: propone un fragmento central.
+        if m == .remove, start <= 0.01, end >= duration - 0.01 {
+            start = snapped(duration * 0.4); end = max(start + minLength, snapped(duration * 0.6))
+        }
+        status = .idle
+    }
+
+    func scaleTempo(_ factor: Double) { tempo?.scale(by: factor) }
+
+    // MARK: reproducción
 
     func togglePlay() {
         if playing { stopPlayback(); return }
         guard let p = try? AVAudioPlayer(contentsOf: url) else { return }
         player = p
-        p.currentTime = (playhead >= start && playhead < end - 0.05) ? playhead : start
+        switch mode {
+        case .keep:
+            p.currentTime = (playhead >= start && playhead < end - 0.05) ? playhead : start
+        case .remove:
+            // Empieza 2 s antes del corte para oír cómo queda la unión.
+            let inCut = playhead >= start && playhead < end
+            p.currentTime = (playhead > 0 && playhead < duration - 0.05 && !inCut) ? playhead : max(0, start - 2)
+        }
         p.play(); playing = true
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, let p = self.player else { return }
-                self.playhead = p.currentTime
-                if p.currentTime >= self.end || !p.isPlaying { self.stopPlayback(); self.playhead = self.start }
-            }
+            Task { @MainActor in self?.tick() }
+        }
+    }
+
+    private func tick() {
+        guard let p = player else { return }
+        let t = p.currentTime
+        playhead = t
+        switch mode {
+        case .keep:
+            if t >= end || !p.isPlaying { stopPlayback(); playhead = start }
+        case .remove:
+            if t >= start && t < end { p.currentTime = end }
+            if !p.isPlaying { stopPlayback(); playhead = start }
         }
     }
 
     func stopPlayback() { timer?.invalidate(); timer = nil; player?.stop(); player = nil; playing = false }
 
+    // MARK: exportación
+
     func export(into folder: URL) async -> URL? {
         stopPlayback()
         status = .working
-        let base = url.deletingPathExtension().lastPathComponent + (isCropped ? " " + String(localized: "(crop)") : "")
-        let dest = AudioExporter.uniqueURL(in: folder, base: base, ext: format.ext)
-        let (src, s, e, f) = (url, start, end, format)
-        let ok = await Task.detached { (try? AudioExporter.export(source: src, start: s, end: e, format: f, to: dest)) != nil }.value
+        let suffix: String
+        switch mode {
+        case .keep: suffix = isModified ? " " + String(localized: "(crop)") : ""
+        case .remove: suffix = " " + String(localized: "(cut)")
+        }
+        let dest = AudioExporter.uniqueURL(in: folder, base: url.deletingPathExtension().lastPathComponent + suffix, ext: format.ext)
+        let ranges: [ClosedRange<Double>] = mode == .keep ? [start...end] : [0...start, end...duration]
+        let (src, f) = (url, format)
+        let ok = await Task.detached { (try? AudioExporter.export(source: src, ranges: ranges, format: f, to: dest)) != nil }.value
         if ok { status = .done(dest); return dest }
         try? FileManager.default.removeItem(at: dest)
         status = .failed; return nil
@@ -129,17 +193,22 @@ struct EditorPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(recording.url.lastPathComponent).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+            Picker("", selection: Binding(get: { m.mode }, set: { m.setMode($0) })) {
+                Text("Keep selection").tag(EditMode.keep)
+                Text("Remove selection").tag(EditMode.remove)
+            }.labelsHidden().pickerStyle(.segmented).fixedSize()
             TrimWaveform(m: m).frame(height: 160)
             HStack(spacing: 22) {
                 Button { m.togglePlay() } label: {
                     Image(systemName: m.playing ? "pause.fill" : "play.fill").font(.system(size: 16, weight: .bold))
                         .frame(width: 44, height: 44).background(Circle().fill(Theme.brand)).foregroundStyle(.white)
                 }.buttonStyle(.plain).keyboardShortcut(.space, modifiers: [])
-                stat("START", m.start); stat("END", m.end); stat("DURATION", m.end - m.start)
+                stat("START", m.start); stat("END", m.end); stat("DURATION", m.resultDuration)
                 Spacer()
                 Button("Reset") { m.reset() }.buttonStyle(.plain).font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(m.isCropped ? 0.7 : 0.25)).disabled(!m.isCropped)
+                    .foregroundStyle(.white.opacity(m.isModified ? 0.7 : 0.25)).disabled(!m.isModified)
             }
+            tempoRow
             Divider().overlay(Color.white.opacity(0.08))
             HStack(alignment: .bottom, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -151,16 +220,59 @@ struct EditorPane: View {
                 Spacer()
                 statusView
                 Button { Task { if await m.export(into: Recorder.folder) != nil { await rec.loadRecordings() } } } label: {
-                    Label(m.isCropped ? LocalizedStringKey("Export crop") : LocalizedStringKey("Export"), systemImage: "square.and.arrow.down")
+                    Label(exportTitle, systemImage: "square.and.arrow.down")
                         .font(.system(size: 13, weight: .semibold)).padding(.horizontal, 18).padding(.vertical, 11)
                         .background(Capsule().fill(Theme.brand)).foregroundStyle(.white)
-                }.buttonStyle(.plain).disabled(m.status == .working || m.duration == 0)
+                }.buttonStyle(.plain).disabled(!m.canExport).opacity(m.canExport ? 1 : 0.4)
             }
             Spacer(minLength: 0)
         }
         .padding(20)
         .onAppear { player.stop() }
         .onDisappear { m.stopPlayback() }
+    }
+
+    var exportTitle: LocalizedStringKey {
+        switch m.mode {
+        case .remove: "Export cut"
+        case .keep: m.isModified ? "Export crop" : "Export"
+        }
+    }
+
+    var tempoRow: some View {
+        HStack(alignment: .center, spacing: 28) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("TEMPO").font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(.white.opacity(0.4))
+                if m.analyzing {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Detecting tempo…").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)) }
+                } else if let t = m.tempo {
+                    HStack(spacing: 8) {
+                        Text(String(format: "%.1f", t.bpm)).font(.system(size: 15, weight: .medium, design: .monospaced)).foregroundStyle(.white)
+                        Text("BPM").font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.45))
+                        chip("½", help: "Half tempo") { m.scaleTempo(0.5) }
+                        chip("×2", help: "Double tempo") { m.scaleTempo(2) }
+                    }
+                } else {
+                    Text("Tempo not detected").font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("SNAP TO").font(.system(size: 10, weight: .bold)).tracking(1.2).foregroundStyle(.white.opacity(0.4))
+                Picker("", selection: $m.snap) {
+                    Text("Off").tag(SnapMode.off)
+                    Text("Beat").tag(SnapMode.beat)
+                    Text("Bar").tag(SnapMode.bar)
+                }.labelsHidden().pickerStyle(.segmented).fixedSize().disabled(m.tempo == nil)
+            }
+            Spacer()
+        }
+    }
+
+    func chip(_ label: String, help: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                .padding(.horizontal, 9).padding(.vertical, 4).background(Capsule().fill(Color.white.opacity(0.12)))
+        }.buttonStyle(.plain).help(help)
     }
 
     @ViewBuilder var statusView: some View {
@@ -202,8 +314,27 @@ struct TrimWaveform: View {
                     for (i, p) in m.peaks.enumerated() {
                         let x = CGFloat(i) * step, bh = max(2, CGFloat(p) * mid * 0.95)
                         let r = Path(roundedRect: CGRect(x: x + step * 0.15, y: mid - bh, width: step * 0.7, height: bh * 2), cornerRadius: 1.5)
-                        let inside = x + step / 2 >= x0 && x + step / 2 <= x1
-                        ctx.fill(r, with: inside ? grad : .color(.white.opacity(0.16)))
+                        let inSel = x + step / 2 >= x0 && x + step / 2 <= x1
+                        switch m.mode {
+                        case .keep: ctx.fill(r, with: inSel ? grad : .color(.white.opacity(0.16)))
+                        case .remove: ctx.fill(r, with: inSel ? .color(Theme.pink.opacity(0.28)) : grad)
+                        }
+                    }
+                    // Rejilla: pulsos y compases; si los pulsos quedan muy juntos, solo compases.
+                    if let t = m.tempo, m.duration > 0 {
+                        let pps = size.width / m.duration
+                        let beatsVisible = t.period * pps >= 7
+                        if beatsVisible || t.period * 4 * pps >= 7 {
+                            var time = t.offset, k = 0
+                            while time < m.duration {
+                                let isBar = k % 4 == 0
+                                if beatsVisible || isBar {
+                                    let line = Path(CGRect(x: time * pps - 0.5, y: 0, width: 1, height: size.height))
+                                    ctx.fill(line, with: .color(.white.opacity(isBar ? 0.22 : 0.08)))
+                                }
+                                time += t.period; k += 1
+                            }
+                        }
                     }
                 }
                 Rectangle().fill(.white).frame(width: 2, height: h)

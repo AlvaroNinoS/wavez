@@ -77,23 +77,42 @@ enum AudioExporter {
         return (out.map { $0 / top }, Double(file.length) / file.processingFormat.sampleRate)
     }
 
-    /// Recorta [start, end] (segundos) del origen y lo escribe en `dest` con el formato elegido.
-    static func export(source: URL, start: Double, end: Double, format: ExportFormat, to dest: URL) throws {
+    /// Escribe en `dest` la concatenación de `ranges` (segundos) del origen, en el formato elegido.
+    /// Si hay varios tramos, se aplica un fundido de 5 ms en cada unión para evitar chasquidos.
+    static func export(source: URL, ranges: [ClosedRange<Double>], format: ExportFormat, to dest: URL) throws {
         let src = try AVAudioFile(forReading: source)
         let fmt = src.processingFormat
-        let first = AVAudioFramePosition(max(0, start) * fmt.sampleRate)
-        let last = min(src.length, AVAudioFramePosition(end * fmt.sampleRate))
-        guard last > first else { throw WavezError.exportFailed }
-        src.framePosition = first
-        var remaining = AVAudioFrameCount(last - first)
-        guard let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: 32_768) else { throw WavezError.exportFailed }
-        let dst = try AVAudioFile(forWriting: dest, settings: format.settings(rate: fmt.sampleRate, channels: Int(fmt.channelCount)),
+        let channels = Int(fmt.channelCount)
+        let spans: [(first: AVAudioFramePosition, last: AVAudioFramePosition)] = ranges.compactMap {
+            let first = AVAudioFramePosition(max(0, $0.lowerBound) * fmt.sampleRate)
+            let last = min(src.length, AVAudioFramePosition($0.upperBound * fmt.sampleRate))
+            return last > first ? (first, last) : nil
+        }
+        guard !spans.isEmpty, let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: 32_768) else { throw WavezError.exportFailed }
+        let dst = try AVAudioFile(forWriting: dest, settings: format.settings(rate: fmt.sampleRate, channels: channels),
                                   commonFormat: .pcmFormatFloat32, interleaved: false)
-        while remaining > 0 {
-            try src.read(into: buf, frameCount: min(32_768, remaining))
-            if buf.frameLength == 0 { break }
-            try dst.write(from: buf)
-            remaining -= buf.frameLength
+        let fade = max(1, Int(fmt.sampleRate * 0.005))
+        for (idx, span) in spans.enumerated() {
+            src.framePosition = span.first
+            let total = Int(span.last - span.first)
+            let fadeIn = idx > 0, fadeOut = idx < spans.count - 1
+            var done = 0
+            while done < total {
+                try src.read(into: buf, frameCount: AVAudioFrameCount(min(32_768, total - done)))
+                let len = Int(buf.frameLength)
+                if len == 0 { break }
+                if (fadeIn || fadeOut), let data = buf.floatChannelData {
+                    for i in 0..<len {
+                        let pos = done + i
+                        var g: Float = 1
+                        if fadeIn && pos < fade { g = min(g, Float(pos) / Float(fade)) }
+                        if fadeOut && pos >= total - fade { g = min(g, Float(total - 1 - pos) / Float(fade)) }
+                        if g < 1 { for c in 0..<channels { data[c][i] *= g } }
+                    }
+                }
+                try dst.write(from: buf)
+                done += len
+            }
         }
     }
 

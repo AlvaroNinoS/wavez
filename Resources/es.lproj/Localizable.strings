@@ -53,3 +53,19 @@
 "Wavez needs microphone permission to record external audio." = "Wavez necesita permiso de micrófono para grabar audio externo.";
 "No audio was received. Make sure something is playing and try again." = "No se recibió audio. Comprueba que algo esté sonando y vuelve a intentarlo.";
 "The recording could not be saved." = "No se pudo guardar la grabación.";
+
+/* Editor: fragments & tempo */
+"Keep selection" = "Conservar selección";
+"Remove selection" = "Quitar selección";
+"Export cut" = "Exportar corte";
+"(cut)" = "(corte)";
+"TEMPO" = "TEMPO";
+"BPM" = "BPM";
+"Detecting tempo…" = "Detectando tempo…";
+"Tempo not detected" = "Tempo no detectado";
+"Half tempo" = "Tempo a la mitad";
+"Double tempo" = "Doble tempo";
+"SNAP TO" = "AJUSTAR A";
+"Off" = "No";
+"Beat" = "Pulso";
+"Bar" = "Compás";
